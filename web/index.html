@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d2842">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Harbor Pay &middot; MFA Lab</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./qr.js"></script>
+  <script defer src="./wasm_exec.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="back-arrow" viewBox="0 0 24 24"><path d="M21 12H4m7-7-7 7 7 7"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M3 6h.5M3 12h.5M3 18h.5"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7Z"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="bin" viewBox="0 0 24 24"><path d="M3 6h18m-13 0V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap mast">
+      <div class="brand"><img src="./mark.svg" alt="" width="35" height="39">Harbor Pay <i></i><span>MFA Lab</span></div>
+      <div class="reset-time" title="All demo profiles clear at the next hour.">
+        <svg class="icon" aria-hidden="true"><use href="#clock"/></svg>
+        <span>Resets in</span> <strong id="remaining">--:--</strong>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript to run the demo in your browser.</noscript>
+    <div id="global" role="status"></div>
+    <section id="welcome">
+      <div class="hero">
+        <div>
+          <div class="eyebrow"><span></span>Interactive demo</div>
+          <h1>Register an authenticator</h1>
+          <p>Set up a time-based one-time password (TOTP), then follow each check that accepts or rejects the code.</p>
+        </div>
+        <svg class="art" viewBox="0 0 380 206" fill="none" aria-hidden="true">
+          <defs>
+            <pattern id="mesh" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#64d9c5" opacity=".32"/></pattern>
+            <linearGradient id="screen" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cee9f1"/></linearGradient>
+          </defs>
+          <path fill="url(#mesh)" d="M0 0h380v206H0z"/>
+          <g stroke="#37818e"><circle cx="209" cy="99" r="84"/><circle cx="209" cy="99" r="116" stroke-dasharray="4 7"/><circle cx="209" cy="99" r="148" opacity=".45"/></g>
+          <g fill="#fcbc55"><circle cx="146" cy="31" r="4"/><path d="M319 62q0 11 10 11-10 0-10 11 0-11-10-11 10 0 10-11Z"/></g>
+          <g transform="translate(137 16) rotate(11 57 99)">
+            <rect x="6" y="5" width="112" height="201" rx="21" fill="#30536a" stroke="#67879c" stroke-width="2"/>
+            <rect width="112" height="201" rx="21" fill="#102b46" stroke="#a2d3dc" stroke-width="2"/>
+            <rect x="6" y="6" width="100" height="189" rx="16" fill="url(#screen)"/>
+            <rect x="38" y="11" width="36" height="6" rx="3" fill="#102b46"/>
+            <circle cx="56" cy="63" r="28" stroke="#b3d8db" stroke-width="5"/>
+            <path d="M56 35a28 28 0 1 1-24 42" stroke="#008677" stroke-linecap="round" stroke-width="5"/>
+            <path d="m44 62 8 8 15-16" stroke="#008677" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="19" y="133" width="75" height="6" rx="3" fill="#95b8c7"/><rect x="19" y="148" width="50" height="6" rx="3" fill="#b4d0d9"/>
+          </g>
+          <g transform="translate(59 105) rotate(-6)">
+            <rect x="3" y="6" width="159" height="53" rx="12" fill="#08223b" opacity=".4"/>
+            <rect width="159" height="53" rx="12" fill="#92efdc" stroke="#d0fff3" stroke-width="2"/>
+            <g fill="#09615c"><circle cx="23" cy="27" r="6"/><circle cx="44" cy="27" r="6"/><circle cx="65" cy="27" r="6"/><circle cx="94" cy="27" r="6"/><circle cx="115" cy="27" r="6"/><circle cx="136" cy="27" r="6"/></g>
+          </g>
+          <g transform="translate(275 140) rotate(9)">
+            <circle r="29" fill="#feca73" stroke="#ffe0ac" stroke-width="2"/>
+            <path d="M-8-3v-5a8 8 0 0 1 16 0v6" stroke="#563a15" stroke-width="4"/>
+            <rect x="-13" y="-4" width="26" height="20" rx="5" fill="#563a15"/>
+            <path d="M0 3v6" stroke="#feca73" stroke-width="4" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
+    </section>
+    <div id="backline" hidden>
+      <button id="back" class="plain"><svg class="icon" aria-hidden="true"><use href="#back-arrow"/></svg><span>All profiles</span></button>
+    </div>
+    <div id="workspace" class="layout">
+      <section class="card content" id="new-profile">
+        <div class="section-title"><h2>New profile</h2></div>
+        <form id="create" autocomplete="off">
+          <label for="alias">Demo name</label>
+          <div class="join">
+            <div class="field">
+              <svg class="icon" aria-hidden="true"><use href="#user"/></svg>
+              <input id="alias" type="text" placeholder="e.g. sam" maxlength="20" aria-describedby="alias-help" autocapitalize="none" spellcheck="false" required>
+            </div>
+            <button class="primary" id="create-button" disabled>Register profile <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+          </div>
+          <p id="alias-help" class="hint">Use a made-up name. Never enter real account details.</p>
+          <p class="alert" id="create-error" role="alert"></p>
+        </form>
+        <ul class="next-steps">
+          <li><svg class="icon" aria-hidden="true"><use href="#phone"/></svg><div><b>Connect an authenticator</b><p>Scan a QR code with your phone or try the built-in simulator.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#list"/></svg><div><b>Explore the activity log</b><p>See which key was used, how time affects the code and why a repeat is rejected.</p></div></li>
+        </ul>
+      </section>
+      <section class="card content" id="profiles">
+        <div class="section-title"><h2>Profiles <span class="count" id="count">0</span></h2><button class="plain" id="add" hidden><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>New profile</button></div>
+        <div id="empty">
+          <svg viewBox="0 0 124 93" fill="none" aria-hidden="true">
+            <ellipse cx="60" cy="47" rx="59" ry="42" fill="#edf6f8"/>
+            <g transform="rotate(-10 52 44)"><rect x="19" y="18" width="76" height="51" rx="8" fill="#c8dce7" stroke="#96b6c7" stroke-width="1.6"/></g>
+            <g transform="rotate(6 60 47)"><rect x="26" y="25" width="76" height="51" rx="8" fill="white" stroke="#598196" stroke-width="1.8"/>
+            <circle cx="46" cy="50" r="12" fill="#e2f6f3"/><path d="M38 57a8 8 0 0 1 16 0" stroke="#0d8679" stroke-width="2.2"/><circle cx="46" cy="45" r="4" stroke="#0d8679" stroke-width="2.2"/>
+            <path d="M65 44h25M65 54h15" stroke="#9fbbcf" stroke-width="4" stroke-linecap="round"/></g>
+            <circle cx="98" cy="71" r="14" fill="#087c6e" stroke="white" stroke-width="3"/><path d="M92 71h12m-6-6v12" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <h3>No profiles yet</h3>
+          <p>After registration, select a profile here to view its activity.</p>
+        </div>
+        <div id="profile-list"></div>
+      </section>
+      <section class="card content" id="link-device" hidden>
+        <div class="section-title"><h2 tabindex="-1" id="link-title">Connect an authenticator</h2></div>
+        <p>Scan with an authenticator that supports <b>SHA-256</b>, or skip this step and use the simulator.</p>
+        <div id="qr-box"><canvas id="qr" width="300" height="300" role="img" aria-label="QR code to register this demo profile"></canvas></div>
+        <details id="manual">
+          <summary>Enter the setup key manually</summary>
+          <p>Choose time-based mode. Use this demo key only.</p>
+          <code id="secret"></code>
+        </details>
+        <div class="settings"><span>SHA-256</span><span>6 digits</span><span>30 seconds</span></div>
+        <p class="hint">Apps fixed to SHA-1 generate different codes. Remove the demo entry from your phone when finished.</p>
+      </section>
+      <section id="verification" class="card content" hidden>
+        <div class="identity">
+          <div class="avatar" id="initial"></div>
+          <div><h2 id="current" tabindex="-1"></h2><span class="badge" id="status"></span></div>
+        </div>
+        <dl class="meta" id="meta" hidden>
+          <dt>Key reference</dt><dd id="ref"></dd>
+          <dt>Created</dt><dd id="created"></dd>
+          <dt>Failed attempts</dt><dd id="failures"></dd>
+        </dl>
+        <form id="verify" autocomplete="off">
+          <div class="code-label"><label for="digits">Six-digit code</label><span title="Seconds until the next code interval"><svg class="dial" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle id="ring" cx="10" cy="10" r="8" pathLength="30"/></svg><span id="seconds"></span></span></div>
+          <input id="digits" inputmode="numeric" autocomplete="off" placeholder="000000" type="text" maxlength="6" pattern="[0-9]{6}" aria-describedby="code-help" required>
+          <button id="simulator" type="button" class="plain"><svg class="icon" aria-hidden="true"><use href="#bolt"/></svg>Fill with simulator</button>
+          <button id="verify-button" class="primary">Verify code</button>
+          <p class="hint" id="code-help"></p>
+        </form>
+        <div id="decision" role="status"></div>
+        <button class="plain danger" id="remove"><svg class="icon" aria-hidden="true"><use href="#bin"/></svg>Remove profile</button>
+      </section>
+      <section id="history" class="card" hidden>
+        <div class="content">
+          <div class="section-title"><h2>Activity log <span class="count" id="event-count"></span></h2></div>
+          <p>Expand an entry to see the time, key reference and check from the video.</p>
+          <div class="controls">
+            <select id="filter" aria-label="Filter activity by NIST check"><option value="0">All checks</option></select>
+            <select id="order" aria-label="Sort activity"><option value="new">Newest first</option><option value="old">Oldest first</option></select>
+          </div>
+        </div>
+        <div id="timeline"></div>
+      </section>
+    </div>
+    <footer>
+      <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
+      <p><b>Demo only.</b> The simulator and verifier run in this tab. Profiles, keys and logs clear on reload or at the next hour.</p>
+      <details id="about">
+        <summary>About this lab</summary>
+        <p>This teaching demo covers the authenticator step of MFA. It has no real accounts or sign-in server. The eight checks group the single-factor OTP rules in NIST SP 800-63B-4 &sect;3.1.4, July 2025. They are not a compliance assessment.</p>
+        <p>The app uses the RFC 6238 calculation with HMAC-SHA-256, a 30-second interval and six digits. This demo accepts one interval of clock drift in either direction and requires each match to be newer than the previous one. Five consecutive failures, including replays, disable a profile.</p>
+        <p>Only use new test profiles. A suspended tab clears expired data when it resumes. The demo cannot remove entries from an external authenticator.</p>
+      </details>
+    </footer>
+  </main>
+  <dialog id="confirm">
+    <h2>Remove this profile?</h2>
+    <p>Its key and activity log will be cleared. Remove any matching entry from your authenticator app separately.</p>
+    <div><button class="secondary" id="keep">Cancel</button><button class="primary" id="delete">Remove profile</button></div>
+  </dialog>
+</body>
+</html>
