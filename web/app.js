@@ -164,8 +164,8 @@ function render() {
     : 'Compare the two codes by eye, or submit a code to mark it used. Try it again to see a replay rejected.');
   const hash = p ? hashLabels[p.algorithm] : '';
   put('scan-help',!pending ? '' : p.algorithm === 'SHA1'
-    ? 'In Microsoft Authenticator choose Other account. In Google Authenticator choose Scan a QR code.'
-    : 'Scan this QR code with an app that supports HMAC-SHA-256.');
+    ? 'In Microsoft Authenticator, choose Other account. You can also scan this QR code with Google Authenticator or another app that supports HMAC-SHA-1.'
+    : 'In Google Authenticator, choose Scan a QR code. You can also use another app that supports HMAC-SHA-256.');
   put('manual-help',pending
     ? 'Use ' + p.label + ' as the account name. Choose time-based mode, ' + hash + ', six digits and 30 seconds.' : '');
   put('current',p?.label || '');

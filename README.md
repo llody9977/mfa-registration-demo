@@ -8,7 +8,7 @@ See how an authenticator and a verifier independently calculate the same time-ba
 
 ## Try it
 
-1. Choose **Microsoft/Google Authenticator** or **Video walkthrough**, enter a demo name and select **Register profile**.
+1. Choose **Microsoft Authenticator** for SHA-1 or **Google Authenticator** for SHA-256 (SHA-2), enter a demo name and select **Register profile**.
 2. Scan the new QR code or enter the secret key manually. In Microsoft Authenticator, choose **Other account**. In Google Authenticator, choose **Scan a QR code**. Find the **MFA Lab** entry with the matching name and suffix.
 3. Compare the codes. The live view shows the current UTC window, Unix time, interval number, secret key and calculation. Watching the code does not use it or count as an attempt.
 4. To register the profile, submit its code once with **Verify & register**. **Unused** changes to **Used** when the current code is accepted. Try submitting it again to see a rejected replay. The next interval starts with a fresh code.
@@ -18,12 +18,14 @@ See how an authenticator and a verifier independently calculate the same time-ba
 
 | Setup | Algorithm | Random key | Code | Interval |
 | --- | --- | --- | --- | --- |
-| Microsoft/Google Authenticator (default) | HMAC-SHA-1 | 160 bits (20 bytes) | 6 digits | 30 seconds |
-| Video walkthrough | HMAC-SHA-256 | 256 bits (32 bytes) | 6 digits | 30 seconds |
+| Microsoft Authenticator or a SHA-1-compatible app (default) | HMAC-SHA-1 | 160 bits (20 bytes) | 6 digits | 30 seconds |
+| Google Authenticator or a SHA-2-compatible app (SHA-256) | HMAC-SHA-256 | 256 bits (32 bytes) | 6 digits | 30 seconds |
+
+**Tested on iPhone at release (29 Dec 2026).** Google Authenticator worked with HMAC-SHA-256 and was backward compatible with HMAC-SHA-1. Microsoft Authenticator matched this demo’s codes only with HMAC-SHA-1. These results apply to the tested apps and may vary by platform or version.
 
 Each profile uses exactly one algorithm. For manual entry, use the account label and secret key shown on screen, select time-based mode and match the settings above. Every new registration gets a fresh key. An old phone entry keeps its previous key after a reset.
 
-The default is for [authenticator compatibility](https://www.uni-siegen.de/en/faq/which-authenticator-apps-totp-support-which-parameters). [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions).
+The default uses HMAC-SHA-1 for compatibility. [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions).
 
 ## What changes every 30 seconds?
 
