@@ -1,14 +1,12 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const names = ['Key setup', 'Key access', 'Calculation', 'Time input', 'Submission',
-  'Validity window', 'Failed attempts', 'Single use'];
-const sections = ['3.1.4.2', '3.1.4.2', '3.1.4.1', '3.1.4.1',
-  '3.1.4.2', '3.1.4.2', '3.2.2', '3.1.4.2'];
 const fmt = new Intl.DateTimeFormat('en-GB', {timeStyle:'medium', hour12:false});
 const clock = unix => fmt.format(new Date(unix * 1000));
 const call = command => JSON.parse(window.demoCall(JSON.stringify(command)));
-let ready = false, expires = 0, selected = '', profiles = [], timer;
+let ready = false, expires = 0, limit = 3, selected = '', profiles = [], timer;
+let displayedInterval = null;
+const utc = unix => new Date(unix * 1000).toISOString().slice(11,19);
 const current = () => profiles.find(p => p.id === selected);
 const hashLabels = {SHA1:'SHA-1', SHA256:'SHA-256'};
 
@@ -67,7 +65,7 @@ function showProfiles() {
     const btn = node('button', 'entry');
     if (p.id === selected) btn.setAttribute('aria-current', 'true');
     const label = node('span', 'entry-name');
-    label.append(node('b', '', p.label), node('small', '', hashLabels[p.algorithm] + ' · ' + clock(p.created) + ' · ' + p.events.length + ' events'));
+    label.append(node('b', '', p.label), node('small', '', hashLabels[p.algorithm] + ' · Created ' + clock(p.created)));
     btn.append(node('span', 'avatar', p.name[0].toUpperCase()), label,
       node('span', 'badge ' + p.status, p.status), icon('right'));
     btn.addEventListener('click', () => openProfile(p.id));
@@ -75,78 +73,109 @@ function showProfiles() {
   }
 }
 
-function showHistory() {
-  const p = current();
-  if (!p) return;
-  const filter = Number($('filter').value);
-  const events = p.events.filter(e => !filter || e.check === filter);
-  if ($('order').value === 'new') events.reverse();
-  $('event-count').textContent = events.length;
-  const list = $('timeline');
-  list.replaceChildren();
-  if (!events.length) list.append(node('p', 'empty-log', 'No events for this check yet.'));
-  for (const [index, e] of events.entries()) {
-    const item = node('details', 'event ' + e.outcome);
-    const row = node('summary');
-    const dot = node('span', 'signal');
-    dot.append(icon(e.outcome === 'pass' ? 'check' : 'info'));
-    const label = node('span', 'event-name');
-    label.append(node('b', '', e.title), node('small', '', 'Check ' + e.check + '  \u00b7  ' + names[e.check-1]));
-    const time = node('time', '', clock(e.at));
-    time.dateTime = new Date(e.at * 1000).toISOString();
-    row.append(dot, label, time, icon('right'));
-    const body = node('div', 'detail');
-    body.append(node('p', '', e.detail));
-    const meta = node('dl');
-    for (const [key, value] of [['Unix time',e.at], ['Interval',e.interval], ['Key reference',p.keyId],
-      ['NIST 800-63B-4','\u00a7' + sections[e.check-1]]]) {
-      meta.append(node('dt', '', key), node('dd', '', value));
-    }
-    body.append(meta);
-    item.append(row, body);
-    item.open = index === 0;
-    list.append(item);
-  }
+// All displayed values come from the same Go calculation as verification.
+// Only the clock and countdown change inside a 30-second interval.
+const stepSeconds = 30;
+const bytes = hex => hex.match(/../g);
+const digits = new Intl.NumberFormat('en-US');
+const put = (id, text) => { $(id).textContent = String(text); };
+function clearWindow() {
+  displayedInterval = null;
+  for (const id of ['expected','window-state','seconds','window-time','unix','interval',
+    'ref','time-input','step-number','algorithm','counter','digest','offset-note',
+    'selected-bytes','decimal','final-code']) put(id, '');
+  $('ring').setAttribute('stroke-dasharray', '0 30');
 }
-
+function showCalculation(w) {
+  const digest = bytes(w.digestHex);
+  const last = w.digestHex.slice(-1);
+  const cells = digest.map((byte,i) => {
+    const picked = i >= w.offset && i < w.offset + 4;
+    const cell = node('span', picked ? 'picked' : '', byte);
+    cell.title = 'Byte ' + i + (picked ? ' (selected)' : '');
+    if (i === digest.length-1) {
+      cell.textContent = byte[0];
+      cell.append(node('mark', '', last));
+    }
+    return cell;
+  });
+  $('digest').replaceChildren(...cells);
+  put('counter', bytes(w.counterHex).join(' '));
+  $('offset-note').replaceChildren(
+    'The last four bits (hex ', node('mark', '', last), ') give offset ',
+    node('b', '', w.offset), '. Counting from 0, take bytes ',
+    node('b','',w.offset + ' to ' + (w.offset + 3)), '.'
+  );
+  put('selected-bytes',digest.slice(w.offset,w.offset+4).join(' '));
+  put('decimal',digits.format(w.value));
+  put('final-code',w.code);
+}
+function updateWindow() {
+  const p = current();
+  if (!p || p.status === 'disabled') return;
+  const r = send({op:'window',id:p.id});
+  if (!r) return;
+  const w = r.window;
+  if (!w) return fail();
+  const left = stepSeconds - r.now % stepSeconds;
+  put('seconds',left);
+  $('ring').setAttribute('stroke-dasharray',left+' '+stepSeconds);
+  put('unix',r.now);
+  put('time-input',r.now);
+  if (displayedInterval === w.interval) return;
+  if (displayedInterval !== null) notify($('decision'));
+  displayedInterval = w.interval;
+  const start = w.interval * stepSeconds;
+  put('window-time',utc(start) + ' – ' + utc(start+stepSeconds-1) + ' UTC');
+  put('interval',w.interval);
+  put('step-number',w.interval);
+  put('ref',p.keyId);
+  put('algorithm','HMAC-'+hashLabels[p.algorithm]);
+  $('expected').replaceChildren(node('span','',w.code.slice(0,3)),node('span','',w.code.slice(3)));
+  const status = w.used ? 'Used' : w.blocked ? 'Blocked' : 'Unused';
+  put('window-state', status);
+  $('window-state').className = status.toLowerCase();
+  $('window-state').title = w.used ? 'Already accepted in this interval.' : w.blocked
+    ? 'A newer interval was accepted. Wait for a fresh interval.' : 'Viewing the code does not use it.';
+  showCalculation(w);
+}
 function render() {
   const p = current();
   const pending = p?.status === 'pending';
+  const disabled = p?.status === 'disabled';
   const enrolled = p && !pending;
   if (!pending) clearSetup();
-  $('workspace').className = 'layout ' + (!p ? 'home' : pending ? 'setup' : 'inspect');
+  clearWindow();
+  $('workspace').className = 'layout ' + (!p ? 'home' : pending ? 'setup' : disabled ? 'locked' : 'inspect');
   $('welcome').hidden = $('new-profile').hidden = !!p;
-  $('backline').hidden = $('verification').hidden = !p;
+  $('backline').hidden = $('verification').hidden = $('live').hidden = !p;
   $('link-device').hidden = !pending;
   $('profiles').hidden = pending;
-  $('remove').hidden = $('meta').hidden = $('history').hidden = $('add').hidden = !enrolled;
+  $('add').hidden = $('remove').hidden = !enrolled;
   $('back').querySelector('span').textContent = pending ? 'Cancel registration' : 'All profiles';
-  $('verify').hidden = p?.status === 'disabled';
-  $('verify-button').textContent = pending ? 'Verify & register' : 'Verify code';
+  $('math').hidden = $('live-reading').hidden = $('window-state').hidden = !p || disabled;
+  $('disabled-message').hidden = !disabled;
+  $('verify').hidden = $('compare').hidden = disabled;
+  put('verification-heading',disabled ? 'Verification disabled' : pending ? 'Compare or register' : 'Test verification');
+  put('verify-button',pending ? 'Verify & register' : 'Verify code');
+  put('compare',pending
+    ? 'Compare the expected code with your phone. Enter it below only if you want to register the profile.'
+    : 'Compare the two codes by eye, or submit a code to mark it used. Try it again to see a replay rejected.');
   const hash = p ? hashLabels[p.algorithm] : '';
-  $('setup-algorithm').textContent = pending ? 'HMAC-' + hash : '';
-  $('registered-algorithm').textContent = enrolled ? 'HMAC-' + hash : '';
-  $('scan-help').textContent = !pending ? '' : p.algorithm === 'SHA1'
-    ? 'In Microsoft Authenticator, tap +, choose Other account and scan this QR code.'
-    : 'Scan this QR code with an authenticator that supports SHA-256, or use the simulator to follow the video.';
-  $('manual-help').textContent = pending
-    ? 'Use ' + p.label + ' as the account name. Choose time-based mode and ' + hash + ' if your app asks.' : '';
-  $('code-help').textContent = pending
-    ? 'Use the code for ' + p.label + ' in Harbor Pay Demo. Five consecutive failures disable this profile.'
-    : 'To see a replay rejected, try the same code twice. Wait for the next interval for a fresh code.';
-  $('filter').value = '0';
-  $('event-count').textContent = '';
-  $('timeline').replaceChildren();
-  $('current').textContent = p?.label || '';
-  $('initial').textContent = p?.name[0].toUpperCase() || '';
-  $('status').textContent = p?.status || '';
+  put('scan-help',!pending ? '' : p.algorithm === 'SHA1'
+    ? 'In Microsoft Authenticator choose Other account. In Google Authenticator choose Scan a QR code.'
+    : 'Scan this QR code with an app that supports HMAC-SHA-256.');
+  put('manual-help',pending
+    ? 'Use ' + p.label + ' as the account name. Choose time-based mode, ' + hash + ', six digits and 30 seconds.' : '');
+  put('current',p?.label || '');
+  put('status',p?.status || '');
   $('status').className = 'badge ' + (p?.status || '');
-  $('ref').textContent = p?.keyId || '';
-  $('created').textContent = p ? clock(p.created) : '';
-  $('failures').textContent = p ? p.failures + ' of 5' : '';
-  $('create-error').textContent = '';
+  put('failures',p ? p.failures + ' of ' + limit : '');
+  $('dots').replaceChildren(...Array.from({length:limit},(_,i)=>node('i',i < p?.failures ? 'failed' : '')));
+  put('rule','A code can be used once. ' + limit + ' consecutive failures, including replays, disable this profile. A successful check resets the count.');
+  put('create-error','');
   showProfiles();
-  if (enrolled) showHistory();
+  updateWindow();
 }
 
 function updateClock() {
@@ -155,19 +184,17 @@ function updateClock() {
   const expired = expires && (now >= expires || now < expires - 3600);
   if (expired) {
     const state = call({op:'state'});
-    toHome(state, 'Hourly reset complete. All demo profiles and activity have cleared.');
+    toHome(state, 'Hourly reset complete. All profiles and keys have cleared.');
   }
   const left = Math.max(0, expires - now);
   const pad = n => String(n).padStart(2, '0');
   $('remaining').textContent = pad(Math.floor(left / 60)) + ':' + pad(left % 60);
-  const seconds = 30 - now % 30;
-  $('seconds').textContent = seconds + 's';
-  $('ring').setAttribute('stroke-dasharray', seconds + ' 30');
   return !expired;
 }
 
 function toHome(r, message = '') {
   expires = r.expires;
+  limit = r.failureLimit || limit;
   profiles = r.profiles;
   selected = '';
   $('alias').value = '';
@@ -193,6 +220,8 @@ function send(cmd) {
 function openProfile(id) {
   if (!updateClock()) return;
   selected = id;
+  $('digits').value = '';
+  $('bytes').open = true;
   notify($('global'));
   const disabled = current()?.status === 'disabled';
   notify($('decision'), disabled ? 'This profile is disabled. Remove it to register again.' : '', false);
@@ -223,7 +252,9 @@ $('create').addEventListener('submit', event => {
   clearSetup();
   notify($('global'));
   notify($('decision'));
+  $('bytes').open = true;
   render();
+  if (selected !== r.id || !ready) return;
   $('secret').textContent = r.secret;
   try {
     qrCode(r.uri);
@@ -231,19 +262,10 @@ $('create').addEventListener('submit', event => {
   } catch {
     $('qr-box').hidden = true;
     $('manual').open = true;
-    notify($('decision'), 'QR unavailable. Enter the key manually or try the simulator.', false);
+    notify($('decision'), 'QR unavailable. Enter the key manually.', false);
   }
-  $('link-title').focus({preventScroll:true});
+  $('current').focus({preventScroll:true});
   window.scrollTo(0,0);
-});
-
-$('simulator').addEventListener('click', () => {
-  const r = send({op:'code',id:selected});
-  if (!r) return;
-  if (!r.ok) return notify($('decision'), r.message, false);
-  $('digits').value = r.code;
-  $('digits').focus();
-  notify($('decision'), 'Simulator code filled. Verify it to run the checks.');
 });
 
 $('verify').addEventListener('submit', event => {
@@ -252,9 +274,9 @@ $('verify').addEventListener('submit', event => {
   $('digits').value = '';
   if (!r) return;
   render();
+  if (!current()) return;
   let msg = r.message;
   if (r.result === 'replay') msg = 'Replay rejected. ' + msg;
-  if (current()?.status === 'pending' && !r.ok) msg += ' ' + current().failures + ' of 5 failures.';
   notify($('decision'), msg, r.ok);
   if (r.result === 'enrolled' || r.result === 'disabled') {
     $('current').focus({preventScroll:true});
@@ -272,9 +294,6 @@ $('delete').onclick = () => {
     window.scrollTo(0,0);
   }
 };
-names.forEach((name, i) => $('filter').add(new Option((i+1) + '. ' + name, i+1)));
-$('filter').onchange = $('order').onchange = showHistory;
-
 function fail() {
   clearTimeout(timer);
   ready = false;
@@ -285,7 +304,8 @@ function fail() {
 function tick() {
   clearTimeout(timer);
   if (!ready) return;
-  updateClock();
+  if (updateClock()) updateWindow();
+  if (!ready) return;
   timer = setTimeout(tick, 1005 - Date.now() % 1000);
 }
 window.addEventListener('pagehide', () => {
@@ -298,7 +318,7 @@ document.addEventListener('visibilitychange', tick);
 
 async function start() {
   const go = new Go();
-  const response = await fetch('./demo.wasm?v=2');
+  const response = await fetch('./demo.wasm?v=3');
   if (!response.ok) throw new Error('Wasm unavailable');
   const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
   go.run(instance).catch(fail);

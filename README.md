@@ -1,43 +1,51 @@
-# Harbor Pay MFA Lab
+# MFA Lab
 
 [Open the demo](https://llody9977.github.io/mfa-registration-demo/)
 
-Register a disposable authenticator and inspect how a time-based one-time password (TOTP) is verified. Try submitting the same code twice to see why matching digits can still be rejected.
+See how an authenticator and a verifier independently calculate the same time-based one-time password (TOTP). Compare the six digits on your phone with the live code in the browser. You can watch the entire calculation without entering a code.
 
-**For learning only.** Use a made-up name. Never enter a real password, setup key or code from another account. This lab demonstrates the authenticator step of multi-factor authentication (MFA). It has no real accounts or access controls.
+**For learning only.** Use a made-up name. Never use a real password, setup key or code from another account. This lab shows the expected code and intermediate values for a disposable profile. A production verifier must keep them private.
 
 ## Try it
 
-1. Leave **Microsoft Authenticator** selected for the default compatibility setup. Choose **Video walkthrough** to follow the SHA-256 calculation instead. Enter a made-up name such as `sam` and choose **Register profile**.
-2. In Microsoft Authenticator, tap **+**, choose **Other account** and scan the new QR code. For the video setup, use an app that supports SHA-256. You can also choose **Fill with simulator** in either mode.
-3. Enter the code for the Harbor Pay Demo entry with the matching suffix, such as `sam-a13d8b`. Choose **Verify & register**. Expand an activity entry to see the time, interval number, key reference and decision. Filter by any of the eight checks from the accompanying video.
-4. Submit that same code again before the interval ends. The log shows the match and the rejected replay. Wait for a fresh code to try again.
-5. Choose **All profiles** to switch profiles. **Remove profile** clears its data. Delete the demo entry separately from any phone you paired.
+1. Choose **Microsoft/Google Authenticator** or **Video walkthrough**, enter a demo name and select **Register profile**.
+2. Scan the new QR code or use the manual setup key. In Microsoft Authenticator, choose **Other account**. In Google Authenticator, choose **Scan a QR code**. Find the **MFA Lab** entry with the matching name and suffix.
+3. Compare the codes. The live view shows the current UTC window, Unix time, interval number, key reference and calculation. Watching the code does not use it or count as an attempt.
+4. To register the profile, submit its code once with **Verify & register**. **Unused** changes to **Used** when the current code is accepted. Try submitting it again to see a rejected replay. The next interval starts with a fresh code.
+5. Select a registered profile to return to its live calculation. **Remove profile** clears its data. Remove any matching entry on your phone separately.
 
 ## Which setup should I use?
 
 | Setup | Algorithm | Random key | Code | Interval |
 | --- | --- | --- | --- | --- |
-| Microsoft Authenticator (default) | HMAC-SHA-1 | 20 bytes | 6 digits | 30 seconds |
+| Microsoft/Google Authenticator (default) | HMAC-SHA-1 | 20 bytes | 6 digits | 30 seconds |
 | Video walkthrough | HMAC-SHA-256 | 32 bytes | 6 digits | 30 seconds |
 
-Each profile uses exactly one algorithm. For manual entry, use the account label and setup key shown on screen, select time-based mode and match the settings above. If you change modes, reload or cross the hourly reset, register again and scan the new QR code. An old phone entry keeps its previous key.
+Each profile uses exactly one algorithm. For manual entry, use the account label and setup key shown on screen, select time-based mode and match the settings above. Every new registration gets a fresh key. An old phone entry keeps its previous key after a reset.
 
-The default is for [authenticator compatibility](https://www.uni-siegen.de/en/faq/which-authenticator-apps-totp-support-which-parameters). [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions). See [Microsoft's instructions for adding other accounts](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator).
+The default is for [authenticator compatibility](https://www.uni-siegen.de/en/faq/which-authenticator-apps-totp-support-which-parameters). [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions).
+
+## What changes every 30 seconds?
+
+1. Divide the Unix timestamp by 30 and round down. The same instant gives the same interval in every time zone.
+2. Encode that interval as eight bytes, most significant byte first. Compute HMAC with the shared secret key and the encoded interval. The key reference identifies the key without exposing it.
+3. Read the final four bits of the HMAC result as an offset from zero. Select four bytes from there, clear the most significant bit and read the remaining 31 bits as an integer.
+4. Keep the last six decimal digits, adding leading zeros if needed.
+
+The Go engine uses one calculation for the live display and verification. See [RFC 6238, sections 4 and 5](https://www.rfc-editor.org/rfc/rfc6238.html#section-4) and [RFC 4226, section 5.3](https://www.rfc-editor.org/rfc/rfc4226.html#section-5.3).
+
+## Verification rules
+
+- **Single use.** Only a newer interval can succeed after a match. A previously accepted interval shows **Used**. An interval skipped because the verifier already accepted a later one shows **Blocked**.
+- **Failed attempts.** Three consecutive failed checks, including replays, disable the profile and clear the key. A successful check resets the count. Changing intervals does not. Remove a disabled profile and register again.
+- **Clock differences.** The verifier allows one 30-second interval on either side of the current one. The live panel shows only the current interval.
+- **Hourly reset.** Profiles clear on reload or at the top of the next hour. A suspended tab clears expired state when it resumes or before handling a command. Each tab supports up to 12 profiles.
+
+[NIST SP 800-63B-4, section 3.1.4.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#single-factor-otp) covers the verifier, including single use and rate limiting for short OTPs. [Section 3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle) sets a general upper bound of 100 consecutive failures and allows stricter limits. Three is a teaching choice for this lab. The lab makes no claim of NIST compliance.
 
 ## What runs where
 
-GitHub Pages serves static files. The browser loads a [Go engine](engine.go) compiled to WebAssembly through [a small bridge](main_js.go). The [interface](web/app.js) renders the QR code locally and calls the engine directly. No registration details or codes are sent to a verification service.
-
-Each profile gets a fresh random key and an account label with a short suffix independent of the key. The QR code and manual entry provide the same key. Setup details disappear on enrollment. The activity log uses an independent key reference and omits secrets, digests and entered codes. The simulator and verifier share the same browser memory and clock, so the lab cannot establish possession of an independent device.
-
-## Demo limits
-
-- **Hourly reset.** All profiles, keys and logs clear on reload or at the top of the next hour according to the browser clock. A suspended tab clears expired state on resuming or before processing a new command. Nothing is saved in browser storage.
-- **Verification.** The verifier allows one 30-second interval in either direction for clock drift and entry delay. It accepts only intervals newer than the last successful one. Five consecutive failed submissions, including replays, disable the profile. Remove it and register again.
-- **Capacity.** Each tab supports 12 profiles and 256 events per profile. The log preserves the four initial setup events and the most recent activity.
-
-These are lab settings. The eight checks organize the single-factor OTP provisions of [NIST SP 800-63B-4, July 2025, sections 3.1.4.1 and 3.1.4.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#single-factor-otp). The lab makes no claim of NIST compliance. See also [rate limiting in section 3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle), [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) and [RFC 4226, section 5.3](https://www.rfc-editor.org/rfc/rfc4226.html#section-5.3).
+GitHub Pages serves static files. The browser loads the [Go engine](engine.go) compiled to WebAssembly through a [small bridge](main_js.go). The [interface](web/app.js) renders QR codes locally. Profiles and keys live in this tab. No codes or keys are sent to a verification service or stored in a history. The lab cannot establish possession of an independent device.
 
 ## Test and run locally
 
@@ -50,7 +58,7 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory web
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Use the WebAssembly runtime from the same Go release as the compiler. The [tests](engine_test.go) cover the RFC 6238 SHA-1 and SHA-256 vectors, algorithm selection, enrollment, replay and concurrent verification, failure limits, profile isolation, log redaction and expiry.
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Use the WebAssembly runtime from the same Go release as the compiler. The [tests](engine_test.go) cover the RFC 6238 SHA-1 and SHA-256 vectors, algorithm selection, enrollment, replay and concurrent verification, failure limits, profile isolation, live calculations, state redaction and expiry.
 
 ## Third-party notices
 

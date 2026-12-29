@@ -33,16 +33,15 @@ func TestRFC6238(t *testing.T) {
 			{"SHA1", vectorKey[:20], v.sha1},
 			{"SHA256", vectorKey, v.sha256},
 		} {
-			n, _ := truncate(test.algorithm, []byte(test.key), v.unix/period)
-			code, _ := totp(test.algorithm, []byte(test.key), v.unix/period)
-			if n%100_000_000 != test.want || code != fmt.Sprintf("%06d", test.want%1_000_000) {
+			c := calculate(test.algorithm, []byte(test.key), v.unix/period)
+			if c.value%100_000_000 != test.want || c.code != fmt.Sprintf("%06d", test.want%1_000_000) {
 				t.Errorf("RFC %s vector failed at %d", test.algorithm, v.unix)
 			}
 		}
 	}
-	code, offset := totp("SHA256", []byte(vectorKey), start/period)
-	next, _ := totp("SHA256", []byte(vectorKey), start/period+1)
-	if code != "211001" || offset != 9 || next != "267873" {
+	current := calculate("SHA256", []byte(vectorKey), start/period)
+	next := calculate("SHA256", []byte(vectorKey), start/period+1)
+	if current.code != "211001" || current.offset != 9 || next.code != "267873" {
 		t.Fatal("unexpected result for the video timeline")
 	}
 }
@@ -60,8 +59,14 @@ func invoke(t *testing.T, e *engine, at int64, c command, result string) reply {
 	if r.Result != result {
 		t.Fatalf("expected %q, got %q", result, r.Result)
 	}
-	if r.Now != at || r.Expires != (at/3600+1)*3600 || r.Profiles == nil {
-		t.Fatal("incorrect clock or missing array")
+	if r.Now != at || r.Expires != (at/3600+1)*3600 || r.Profiles == nil || r.FailureLimit != 3 {
+		t.Fatal("incorrect clock, profile list or attempt limit")
+	}
+	if (r.Window != nil) != (result == "window") {
+		t.Fatal("only a successful window request should return a calculation")
+	}
+	if r.Window != nil && (!r.OK || r.Window.Interval != at/period || r.Secret != "" || r.URI != "") {
+		t.Fatal("incorrect window or leaked setup details")
 	}
 	return r
 }
@@ -72,7 +77,7 @@ func TestEnrollmentAndRedaction(t *testing.T) {
 		keyBytes                   int
 	}{
 		{"default", "", "SHA1", 20},
-		{"Microsoft", "SHA1", "SHA1", 20},
+		{"MicrosoftGoogle", "SHA1", "SHA1", 20},
 		{"video", "SHA256", "SHA256", 32},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -92,7 +97,7 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 		t.Fatal("profile label or algorithm mismatch")
 	}
 	u, err := url.Parse(setup.URI)
-	if err != nil || u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/"+issuer+":"+label {
+	if err != nil || u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/MFA Lab:"+label {
 		t.Fatal("bad provisioning URI")
 	}
 	q := u.Query()
@@ -104,22 +109,32 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 	if err != nil || len(key) != keyBytes {
 		t.Fatalf("expected a %d-byte key encoded as Base32", keyBytes)
 	}
-	token := invoke(t, &e, start, command{Op: "code", ID: setup.ID}, "code")
-	expected, _ := totp(algorithm, key, start/period)
-	if token.Code != expected || len(token.Code) != 6 {
-		t.Fatal("provisioning and simulator disagree")
+	read := command{Op: "window", ID: setup.ID}
+	token := invoke(t, &e, start, read, "window").Window
+	expected := calculate(algorithm, key, start/period)
+	if token.Code != expected.code || len(token.Code) != 6 || token.Used || token.Blocked ||
+		token.DigestHex != fmt.Sprintf("%X", expected.digest) || token.CounterHex != fmt.Sprintf("%016X", start/period) ||
+		token.Offset != expected.offset || token.Value != expected.value {
+		t.Fatal("provisioning and current window disagree")
 	}
 	submit := command{Op: "verify", ID: setup.ID, Code: token.Code}
 	ok := invoke(t, &e, start+8, submit, "enrolled")
 	if !ok.OK || ok.Profiles[0].Status != "active" {
 		t.Fatal("enrollment failed")
 	}
+	if used := invoke(t, &e, start+9, read, "window").Window; !used.Used || used.Blocked || used.Code != token.Code {
+		t.Fatal("accepted interval must stay visible and marked used")
+	}
 	replay := invoke(t, &e, start+10, submit, "replay")
 	if replay.OK || replay.Profiles[0].Failures != 1 {
 		t.Fatal("replay was accepted or not counted")
 	}
 	step := start/period + 1
-	submit.Code, _ = totp(algorithm, key, step)
+	submit.Code = calculate(algorithm, key, step).code
+	fresh := invoke(t, &e, start+30, read, "window")
+	if fresh.Window.Used || fresh.Window.Blocked || fresh.Window.Code != submit.Code || fresh.Profiles[0].Failures != 1 {
+		t.Fatal("new interval should retain the failure counter but show an unused code")
+	}
 	// Simulate only distinct adjacent codes for this randomized test.
 	if submit.Code != token.Code {
 		next := invoke(t, &e, start+30, submit, "accepted")
@@ -128,28 +143,9 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 		}
 	}
 	state := e.call(`{"op":"state"}`, start+30)
-	for _, sensitive := range []string{setup.Secret, setup.URI, `"secret":`, `"uri":`, `"code":`, `"key":`} {
+	for _, sensitive := range []string{setup.Secret, setup.URI, token.DigestHex, `"secret":`, `"uri":`, `"code":`, `"key":`, `"window":`, `"events":`, `"digestHex":`} {
 		if strings.Contains(state, sensitive) {
 			t.Fatal("state included provisioning or code data")
-		}
-	}
-	checks := make(map[int]bool)
-	for _, evt := range replay.Profiles[0].Events {
-		if evt.At/period != evt.Interval {
-			t.Fatal("interval does not match event time")
-		}
-		// Numeric timestamps, counters and random references can contain any digits.
-		detail := strings.ReplaceAll(evt.Detail, replay.Profiles[0].KeyID, "")
-		for _, field := range strings.Fields(evt.Title + " " + detail) {
-			if strings.Trim(field, ".,") == token.Code {
-				t.Fatal("log contained submitted code")
-			}
-		}
-		checks[evt.Check] = true
-	}
-	for i := 1; i <= 8; i++ {
-		if !checks[i] {
-			t.Errorf("missing check %d", i)
 		}
 	}
 }
@@ -170,9 +166,9 @@ func TestAlgorithmBoundToProfile(t *testing.T) {
 	} {
 		clear(e.profiles[i].key[:])
 		copy(e.profiles[i].key[:], test.key)
-		otherCode, _ := totp(test.other, []byte(test.key), start/period)
-		rightCode, _ := totp(test.algorithm, []byte(test.key), start/period)
-		invoke(t, &e, start, command{Op: "code", ID: test.id, Algorithm: test.other}, "error")
+		otherCode := calculate(test.other, []byte(test.key), start/period).code
+		rightCode := calculate(test.algorithm, []byte(test.key), start/period).code
+		invoke(t, &e, start, command{Op: "window", ID: test.id, Algorithm: test.other}, "error")
 		invoke(t, &e, start, command{Op: "verify", ID: test.id, Algorithm: test.other, Code: otherCode}, "error")
 		invoke(t, &e, start, command{Op: "verify", ID: test.id, Code: otherCode}, "invalid")
 		ok := invoke(t, &e, start, command{Op: "verify", ID: test.id, Code: rightCode}, "enrolled")
@@ -182,12 +178,103 @@ func TestAlgorithmBoundToProfile(t *testing.T) {
 	}
 }
 
+func TestLiveCalculationIsReadOnly(t *testing.T) {
+	// RFC 6238 Appendix B at 59 seconds uses counter 1. RFC 4226
+	// Appendix D publishes the intermediate HMAC and 31-bit value.
+	var e engine
+	r := invoke(t, &e, 30, command{Op: "create", Name: "sam"}, "created")
+	copy(e.profiles[0].secretKey(), vectorKey[:20])
+	read := command{Op: "window", ID: r.ID}
+	want := timeWindow{
+		Interval: 1, Code: "287082", CounterHex: "0000000000000001",
+		DigestHex: "75A48A19D4CBE100644E8AC1397EEA747A2D33AB",
+		Offset:    11, Value: 1094287082,
+	}
+	invoke(t, &e, 30, command{Op: "code", ID: r.ID}, "error")
+	invoke(t, &e, 30, command{Op: "verify", ID: r.ID, Code: "000000"}, "invalid")
+	for now := int64(30); now < 60; now++ {
+		view := invoke(t, &e, now, read, "window")
+		if *view.Window != want || view.Profiles[0].Status != "pending" || view.Profiles[0].Failures != 1 {
+			t.Fatal("a live calculation changed the pending profile, attempt count or RFC result")
+		}
+	}
+	enrolled := invoke(t, &e, 59, command{Op: "verify", ID: r.ID, Code: want.Code}, "enrolled")
+	if enrolled.Profiles[0].Failures != 0 {
+		t.Fatal("registration did not reset failures")
+	}
+	want.Used = true
+	if *invoke(t, &e, 59, read, "window").Window != want {
+		t.Fatal("consuming a code must change only its used status")
+	}
+	next := invoke(t, &e, 60, read, "window").Window
+	if next.Interval != 2 || next.Code != "359152" || next.Used || next.Blocked {
+		t.Fatal("new window must reflect the next RFC code exactly at rollover")
+	}
+}
+
+func TestUsedAndBlockedAreDistinct(t *testing.T) {
+	for _, used := range []bool{false, true} {
+		var e engine
+		r := invoke(t, &e, start, command{Op: "create", Name: "sam", Algorithm: "SHA256"}, "created")
+		copy(e.profiles[0].secretKey(), vectorKey)
+		read := command{Op: "window", ID: r.ID}
+		submit := command{Op: "verify", ID: r.ID, Code: "211001"}
+		want := "enrolled"
+		if used {
+			invoke(t, &e, start, submit, "enrolled")
+			want = "accepted"
+		}
+		submit.Code = "267873"
+		invoke(t, &e, start, submit, want)
+		earlier := invoke(t, &e, start, read, "window").Window
+		if earlier.Used != used || earlier.Blocked == used {
+			t.Fatal("skipped intervals must be distinct from previously used intervals")
+		}
+		submit.Code = "211001"
+		invoke(t, &e, start, submit, "replay")
+		next := invoke(t, &e, start+30, read, "window").Window
+		if !next.Used || next.Blocked {
+			t.Fatal("a code accepted early must already be used at rollover")
+		}
+	}
+}
+
+func TestThreeConsecutiveFailuresDisableProfile(t *testing.T) {
+	var e engine
+	r := invoke(t, &e, start, command{Op: "create", Name: "sam", Algorithm: "SHA256"}, "created")
+	copy(e.profiles[0].secretKey(), vectorKey)
+	read := command{Op: "window", ID: r.ID}
+	submit := command{Op: "verify", ID: r.ID, Code: "211001"}
+	invoke(t, &e, start, submit, "enrolled")
+	for i, result := range []string{"replay", "invalid", "disabled"} {
+		if i == 1 {
+			submit.Code = "000000"
+		}
+		response := invoke(t, &e, start, submit, result)
+		if response.Profiles[0].Failures != i+1 {
+			t.Fatal("each wrong or duplicate submission must count once")
+		}
+		if i < 2 {
+			unmodified := invoke(t, &e, start, read, "window")
+			if unmodified.Profiles[0].Failures != i+1 || !unmodified.Window.Used {
+				t.Fatal("a live read must not reset or increment the failure counter")
+			}
+		}
+	}
+	if p := e.profiles[0]; p.Status != "disabled" || p.key != [32]byte{} || p.used != nil {
+		t.Fatal("third failure must disable the profile and remove verification data")
+	}
+	invoke(t, &e, start+30, read, "disabled")
+	submit.Code = "267873"
+	invoke(t, &e, start+30, submit, "disabled")
+}
+
 func TestWindowAndReplay(t *testing.T) {
 	for _, skew := range []int64{-2, -1, 0, 1, 2} {
 		var e engine
 		r := invoke(t, &e, start, command{Op: "create", Name: "sam", Algorithm: "SHA256"}, "created")
 		copy(e.profiles[0].key[:], vectorKey)
-		code, _ := totp("SHA256", []byte(vectorKey), start/period+skew)
+		code := calculate("SHA256", []byte(vectorKey), start/period+skew).code
 		submit := command{Op: "verify", ID: r.ID, Code: code}
 		if skew < -1 || skew > 1 {
 			invoke(t, &e, start, submit, "invalid")
@@ -205,7 +292,7 @@ func TestFailureLimitAndProfileIsolation(t *testing.T) {
 	if a.Secret == b.Secret || a.ID == b.ID || a.Profiles[0].KeyID == b.Profiles[1].KeyID {
 		t.Fatal("profiles share secret or identifier")
 	}
-	for i, code := range []string{"abc123", "12345", " 123456", "", "too-long"} {
+	for i, code := range []string{"abc123", "12345", " 123456"} {
 		want := "invalid"
 		if i == failureLimit-1 {
 			want = "disabled"
@@ -218,9 +305,9 @@ func TestFailureLimitAndProfileIsolation(t *testing.T) {
 	if e.profiles[0].key != [32]byte{} || e.profiles[0].Status != "disabled" {
 		t.Fatal("expected disabled profile with key cleared")
 	}
-	invoke(t, &e, start, command{Op: "code", ID: a.ID}, "disabled")
+	invoke(t, &e, start, command{Op: "window", ID: a.ID}, "disabled")
 	invoke(t, &e, start, command{Op: "verify", ID: a.ID, Code: "123456"}, "disabled")
-	invoke(t, &e, start, command{Op: "code", ID: b.ID}, "code")
+	invoke(t, &e, start, command{Op: "window", ID: b.ID}, "window")
 }
 
 func TestResetCancelAndExpiry(t *testing.T) {
@@ -233,8 +320,8 @@ func TestResetCancelAndExpiry(t *testing.T) {
 		switch action {
 		case "expire":
 			now = r.Expires
-			invoke(t, &e, now-1, command{Op: "code", ID: r.ID}, "code")
-			invoke(t, &e, now, command{Op: "code", ID: r.ID}, "missing")
+			invoke(t, &e, now-1, command{Op: "window", ID: r.ID}, "window")
+			invoke(t, &e, now, command{Op: "window", ID: r.ID}, "missing")
 		case "bad input at expiry":
 			now = r.Expires
 			e.call("!", now)
@@ -243,10 +330,10 @@ func TestResetCancelAndExpiry(t *testing.T) {
 		case "reset":
 			invoke(t, &e, now, command{Op: "reset"}, "reset")
 		}
-		if len(e.profiles) != 0 || p.key != [32]byte{} || p.Events != nil {
+		if len(e.profiles) != 0 || p.key != [32]byte{} || p.used != nil {
 			t.Fatal("profile did not clear on " + action)
 		}
-		invoke(t, &e, now, command{Op: "code", ID: r.ID}, "missing")
+		invoke(t, &e, now, command{Op: "window", ID: r.ID}, "missing")
 	}
 }
 
@@ -271,7 +358,7 @@ func TestValidation(t *testing.T) {
 func TestConcurrentVerification(t *testing.T) {
 	var e engine
 	r := invoke(t, &e, start, command{Op: "create", Name: "sam"}, "created")
-	token := invoke(t, &e, start, command{Op: "code", ID: r.ID}, "code")
+	token := invoke(t, &e, start, command{Op: "window", ID: r.ID}, "window").Window
 	raw, _ := json.Marshal(command{Op: "verify", ID: r.ID, Code: token.Code})
 	var wg sync.WaitGroup
 	results := make(chan string, 2)

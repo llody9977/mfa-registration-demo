@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#0d2842">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
-  <title>Harbor Pay &middot; MFA Lab</title>
+  <title>MFA Lab</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=2">
+  <link rel="stylesheet" href="./style.css?v=3">
   <script defer src="./qr.js"></script>
-  <script defer src="./wasm_exec.js?v=2"></script>
-  <script defer src="./app.js?v=2"></script>
+  <script defer src="./wasm_exec.js?v=3"></script>
+  <script defer src="./app.js?v=3"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -23,15 +23,12 @@
     <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></symbol>
     <symbol id="list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M3 6h.5M3 12h.5M3 18h.5"/></symbol>
-    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7Z"/></symbol>
-    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
     <symbol id="bin" viewBox="0 0 24 24"><path d="M3 6h18m-13 0V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
-    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
   </svg>
   <header>
     <div class="wrap mast">
-      <div class="brand"><img src="./mark.svg" alt="" width="35" height="39">Harbor Pay <i></i><span>MFA Lab</span></div>
+      <div class="brand"><img src="./mark.svg" alt="" width="35" height="39">MFA Lab</div>
       <div class="reset-time" title="All demo profiles clear at the next hour.">
         <svg class="icon" aria-hidden="true"><use href="#clock"/></svg>
         <span>Resets in</span> <strong id="remaining">--:--</strong>
@@ -46,7 +43,7 @@
         <div>
           <div class="eyebrow"><span></span>Interactive demo</div>
           <h1>Register an authenticator</h1>
-          <p>Set up a time-based one-time password (TOTP), then follow each check that accepts or rejects the code.</p>
+          <p>See how your authenticator and the verifier calculate the same six-digit code every 30 seconds.</p>
         </div>
         <svg class="art" viewBox="0 0 380 206" fill="none" aria-hidden="true">
           <defs>
@@ -82,6 +79,7 @@
     </section>
     <div id="backline" hidden>
       <button id="back" class="plain"><svg class="icon" aria-hidden="true"><use href="#back-arrow"/></svg><span>All profiles</span></button>
+      <button class="plain danger" id="remove" hidden><svg class="icon" aria-hidden="true"><use href="#bin"/></svg>Remove profile</button>
     </div>
     <div id="workspace" class="layout">
       <section class="card content" id="new-profile">
@@ -92,7 +90,7 @@
             <div>
               <label>
                 <input type="radio" name="algorithm" value="SHA1" checked>
-                <span>Microsoft Authenticator<small>HMAC-SHA-1 for compatibility</small></span>
+                <span>Microsoft/Google Authenticator<small>HMAC-SHA-1 for compatibility</small></span>
               </label>
               <label>
                 <input type="radio" name="algorithm" value="SHA256">
@@ -112,8 +110,8 @@
           <p class="alert" id="create-error" role="alert"></p>
         </form>
         <ul class="next-steps">
-          <li><svg class="icon" aria-hidden="true"><use href="#phone"/></svg><div><b>Connect an authenticator</b><p>Scan a QR code with your phone or try the built-in simulator.</p></div></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#list"/></svg><div><b>Explore the activity log</b><p>See which key was used, how time affects the code and why a repeat is rejected.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#phone"/></svg><div><b>Connect an authenticator</b><p>Scan the QR code to compare the code on your phone with the one shown here. No typing needed.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#list"/></svg><div><b>Follow the calculation</b><p>Watch the interval change, see how the digits are selected and try using the same code twice.</p></div></li>
         </ul>
       </section>
       <section class="card content" id="profiles">
@@ -128,70 +126,119 @@
             <circle cx="98" cy="71" r="14" fill="#087c6e" stroke="white" stroke-width="3"/><path d="M92 71h12m-6-6v12" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
           </svg>
           <h3>No profiles yet</h3>
-          <p>After registration, select a profile here to view its activity.</p>
+          <p>Select a registered profile here to see its current code and calculation.</p>
         </div>
         <div id="profile-list"></div>
       </section>
-      <section class="card content" id="link-device" hidden>
-        <div class="section-title"><h2 tabindex="-1" id="link-title">Connect an authenticator</h2></div>
-        <p id="scan-help"></p>
-        <div id="qr-box"><canvas id="qr" width="300" height="300" role="img" aria-label="QR code to register this demo profile"></canvas></div>
-        <details id="manual">
-          <summary>Enter the setup key manually</summary>
-          <p id="manual-help"></p>
-          <code id="secret"></code>
-        </details>
-        <div class="settings"><span id="setup-algorithm"></span><span>6 digits</span><span>30 seconds</span></div>
-        <p class="hint">Each registration creates a new key. Remove the demo entry from your phone when finished.</p>
-      </section>
-      <section id="verification" class="card content" hidden>
-        <div class="identity">
-          <div class="avatar" id="initial"></div>
-          <div><h2 id="current" tabindex="-1"></h2><span class="badge" id="status"></span></div>
+      <section id="live" class="card" aria-labelledby="current" hidden>
+        <div class="live-head">
+          <div class="identity">
+            <h2 id="current" tabindex="-1"></h2>
+            <span class="badge" id="status"></span>
+          </div>
+          <span id="window-state"></span>
         </div>
-        <dl class="meta" id="meta" hidden>
-          <dt>Algorithm</dt><dd id="registered-algorithm"></dd>
-          <dt>Key reference</dt><dd id="ref"></dd>
-          <dt>Created</dt><dd id="created"></dd>
-          <dt>Failed attempts</dt><dd id="failures"></dd>
-        </dl>
-        <form id="verify" autocomplete="off">
-          <div class="code-label"><label for="digits">Six-digit code</label><span title="Seconds until the next code interval"><svg class="dial" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle id="ring" cx="10" cy="10" r="8" pathLength="30"/></svg><span id="seconds"></span></span></div>
-          <input id="digits" inputmode="numeric" autocomplete="off" placeholder="000000" type="text" maxlength="6" pattern="[0-9]{6}" aria-describedby="code-help" required>
-          <button id="simulator" type="button" class="plain"><svg class="icon" aria-hidden="true"><use href="#bolt"/></svg>Fill with simulator</button>
-          <button id="verify-button" class="primary">Verify code</button>
-          <p class="hint" id="code-help"></p>
-        </form>
-        <div id="decision" role="status"></div>
-        <button class="plain danger" id="remove"><svg class="icon" aria-hidden="true"><use href="#bin"/></svg>Remove profile</button>
-      </section>
-      <section id="history" class="card" hidden>
-        <div class="content">
-          <div class="section-title"><h2>Activity log <span class="count" id="event-count"></span></h2></div>
-          <p>Expand an entry to see the time, key reference and check from the video.</p>
-          <div class="controls">
-            <select id="filter" aria-label="Filter activity by NIST check"><option value="0">All checks</option></select>
-            <select id="order" aria-label="Sort activity"><option value="new">Newest first</option><option value="old">Oldest first</option></select>
+        <div id="live-reading">
+          <div class="readout">
+            <div>
+              <h3>Expected code</h3>
+              <div id="expected"></div>
+            </div>
+            <div class="countdown" role="timer" aria-label="Seconds until the next interval">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <circle cx="40" cy="40" r="35"/>
+                <circle id="ring" cx="40" cy="40" r="35" pathLength="30"/>
+              </svg>
+              <span><b id="seconds"></b> sec</span>
+            </div>
+          </div>
+          <div class="range">
+            <span>Current window</span><span id="window-time"></span>
           </div>
         </div>
-        <div id="timeline"></div>
+        <p id="disabled-message" hidden>The key has been cleared. Remove this profile and register again for a new code.</p>
+      </section>
+      <section id="verification" class="card content" hidden>
+        <div id="link-device" hidden>
+          <h2>Connect your app</h2>
+          <p id="scan-help"></p>
+          <div id="qr-box"><canvas id="qr" width="300" height="300" role="img" aria-label="QR code for this MFA Lab profile"></canvas></div>
+          <details id="manual">
+            <summary>Enter the setup key manually</summary>
+            <p id="manual-help"></p>
+            <code id="secret"></code>
+          </details>
+        </div>
+        <div class="section-title">
+          <h2 id="verification-heading">Test verification</h2>
+        </div>
+        <p id="compare"></p>
+        <form id="verify" autocomplete="off">
+          <label for="digits">Six-digit code</label>
+          <div class="verify-row">
+            <input id="digits" inputmode="numeric" autocomplete="off" placeholder="000000" type="text" maxlength="6" pattern="[0-9]{6}" required>
+            <button id="verify-button" class="primary">Verify code</button>
+          </div>
+        </form>
+        <div id="decision" role="status"></div>
+        <div class="attempts">
+          <span>Failed attempts</span>
+          <span class="attempt-count"><span id="dots" aria-hidden="true"></span><b id="failures"></b></span>
+        </div>
+        <p class="hint" id="rule"></p>
+      </section>
+      <section class="card content" id="math" aria-labelledby="math-title" hidden>
+        <div class="section-title">
+          <h2 id="math-title">How the code is calculated</h2>
+          <span class="hash" id="algorithm"></span>
+        </div>
+        <dl class="inputs">
+          <div><dt>Unix time</dt><dd id="unix"></dd></div>
+          <div><dt>Interval</dt><dd id="interval"></dd></div>
+          <div><dt>Key reference</dt><dd id="ref"></dd></div>
+        </dl>
+        <ol class="steps">
+          <li>
+            <h3>Find the 30-second interval</h3>
+            <p>Divide Unix time by 30 and round down.</p>
+            <div class="equation"><span id="time-input"></span> ÷ 30 <span class="arrow">→</span> <strong id="step-number"></strong></div>
+          </li>
+          <li>
+            <h3>Combine the secret key and interval</h3>
+            <p>The key reference identifies the secret key. HMAC uses the key and the interval encoded as eight bytes.</p>
+            <details id="bytes" open>
+              <summary>View the HMAC calculation</summary>
+              <div class="encoding">Interval in hex <b id="counter"></b></div>
+              <div id="digest" aria-label="HMAC result in hexadecimal"></div>
+              <p id="offset-note"></p>
+            </details>
+          </li>
+          <li>
+            <h3>Keep the last six decimal digits</h3>
+            <p>Clear the first bit of the four selected bytes. Read the remaining 31 bits as a number and pad with leading zeros if needed.</p>
+            <div class="equation result">
+              <span id="selected-bytes"></span>
+              <span class="arrow">→</span><span id="decimal"></span>
+              <span class="arrow">→</span><strong id="final-code"></strong>
+            </div>
+          </li>
+        </ol>
       </section>
     </div>
     <footer>
       <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
-      <p><b>Demo only.</b> The simulator and verifier run in this tab. Profiles, keys and logs clear on reload or at the next hour.</p>
+      <p><b>Demo only.</b> Codes are visible for learning. Profiles and keys clear on reload or at the next hour. Remove the demo entry from your phone separately.</p>
       <details id="about">
         <summary>About this lab</summary>
-        <p>This teaching demo covers the authenticator step of MFA. It has no real accounts or sign-in server. The eight checks group the single-factor OTP rules in NIST SP 800-63B-4 &sect;3.1.4, July 2025. They are not a compliance assessment.</p>
-        <p>Both setups use RFC 6238, six digits and a 30-second interval. Microsoft Authenticator mode uses HMAC-SHA-1 for compatibility. The video walkthrough uses HMAC-SHA-256. Each profile accepts only its selected algorithm.</p>
-        <p>The verifier allows one interval of clock drift in either direction and requires each match to be newer than the previous one. Five consecutive failures, including replays, disable a profile.</p>
-        <p>Only use new test profiles. A suspended tab clears expired data when it resumes. The demo cannot remove entries from an external authenticator.</p>
+        <p>MFA Lab demonstrates the authenticator step of multi-factor authentication. It runs in this tab with disposable keys. A real service keeps the expected code private.</p>
+        <p>Both setups follow RFC 6238. The verifier checks the current interval and one on either side for clock differences. After a match, it rejects that interval and earlier ones.</p>
+        <p>NIST SP 800-63B-4 section 3.1.4.2 requires single use of a valid code and rate limiting for six-digit codes. Section 3.2.2 allows a lower limit than its ceiling of 100 consecutive failures. This lab uses three.</p>
       </details>
     </footer>
   </main>
   <dialog id="confirm">
     <h2>Remove this profile?</h2>
-    <p>Its key and activity log will be cleared. Remove any matching entry from your authenticator app separately.</p>
+    <p>This clears its demo key. Remove the matching entry from your authenticator app separately.</p>
     <div><button class="secondary" id="keep">Cancel</button><button class="primary" id="delete">Remove profile</button></div>
   </dialog>
 </body>
