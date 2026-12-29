@@ -42,7 +42,7 @@ func TestRFC6238(t *testing.T) {
 	current := calculate("SHA256", []byte(vectorKey), start/period)
 	next := calculate("SHA256", []byte(vectorKey), start/period+1)
 	if current.code != "211001" || current.offset != 9 || next.code != "267873" {
-		t.Fatal("unexpected result for the video timeline")
+		t.Fatal("unexpected results across the 30-second interval boundary")
 	}
 }
 
@@ -90,8 +90,8 @@ func TestEnrollmentAndRedaction(t *testing.T) {
 		keyBytes                   int
 	}{
 		{"default", "", "SHA1", 20},
-		{"MicrosoftGoogle", "SHA1", "SHA1", 20},
-		{"video", "SHA256", "SHA256", 32},
+		{"SHA1", "SHA1", "SHA1", 20},
+		{"SHA256", "SHA256", "SHA256", 32},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			checkEnrollment(t, test.requested, test.algorithm, test.keyBytes)
@@ -151,7 +151,7 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 		fresh.Window.Code != submit.Code || fresh.Profiles[0].Failures != 1 {
 		t.Fatal("new interval should retain the key and failure count but show an unused code")
 	}
-	// Simulate only distinct adjacent codes for this randomized test.
+	// Adjacent intervals can occasionally produce the same six digits.
 	if submit.Code != token.Code {
 		next := invoke(t, &e, start+30, submit, "accepted")
 		if next.Profiles[0].Failures != 0 {
@@ -363,6 +363,10 @@ func TestResetCancelAndExpiry(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	var e engine
+	oversize := strings.Repeat(" ", maxCommandBytes) + `{"op":"create","name":"demo"}`
+	if !strings.Contains(e.call(oversize, start), `"result":"error"`) || len(e.profiles) != 0 {
+		t.Fatal("oversized command should not create a profile")
+	}
 	for _, s := range []string{"", "1nine", "two words", "sam@example.com", "xx<", strings.Repeat("x", 21)} {
 		invoke(t, &e, start, command{Op: "create", Name: s}, "error")
 	}

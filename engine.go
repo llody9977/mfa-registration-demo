@@ -21,10 +21,11 @@ import (
 )
 
 const (
-	period       = 30
-	failureLimit = 3
-	profileLimit = 12
-	issuer       = "MFA Lab"
+	period          = 30
+	failureLimit    = 3
+	profileLimit    = 12
+	maxCommandBytes = 512
+	issuer          = "MFA Lab"
 )
 
 // These keys are the algorithm names used in otpauth URIs. Each profile
@@ -46,8 +47,8 @@ type command struct {
 	Algorithm string `json:"algorithm,omitempty"`
 }
 
-// Returned only for the selected profile's current interval. Never retained
-// on a profile or included in state, setup, or verification responses.
+// Only a window request returns the live calculation. This teaching view
+// shows the selected profile's disposable secret and expected code.
 type timeWindow struct {
 	Interval   int64  `json:"interval"`
 	Secret     string `json:"secret"`
@@ -61,7 +62,8 @@ type timeWindow struct {
 	Blocked    bool   `json:"blocked"`
 }
 
-// Only the public fields are serialized, never the seed or verifier state.
+// Profile lists omit key bytes and replay history. The create and window
+// commands return the selected secret separately for setup and comparison.
 type profile struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -133,7 +135,7 @@ func (e *engine) call(raw string, now int64) string {
 	var c command
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()
-	if len(raw) > 512 || d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF {
+	if len(raw) > maxCommandBytes || d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF {
 		r.finish(false, "error", "Invalid demo command.")
 	} else {
 		e.run(c, &r)

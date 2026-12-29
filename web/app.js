@@ -167,7 +167,8 @@ function render() {
     ? 'In Microsoft Authenticator, choose Other account. You can also scan this QR code with Google Authenticator or another app that supports HMAC-SHA-1.'
     : 'In Google Authenticator, choose Scan a QR code. You can also use another app that supports HMAC-SHA-256.');
   put('manual-help',pending
-    ? 'Use ' + p.label + ' as the account name. Choose time-based mode, ' + hash + ', six digits and 30 seconds.' : '');
+    ? 'Use ' + p.label + ' as the account name. Choose time-based codes. This profile uses ' + hash + ', six digits and a 30-second interval.' +
+      (p.algorithm === 'SHA256' ? ' If you cannot select SHA-256 manually, scan the QR code instead.' : '') : '');
   put('current',p?.label || '');
   put('status',p?.status || '');
   $('status').className = 'badge ' + (p?.status || '');
@@ -209,7 +210,7 @@ function send(cmd) {
   const r = call(cmd);
   if (r.expires !== expires || r.result === 'missing') {
     // A click can straddle the boundary between the UI clock and Go's guard.
-    // Never leave a new pending profile whose setup key wasn't displayed.
+    // Remove a pending profile if its secret key never reached the screen.
     const state = r.result === 'created' ? call({op:'remove',id:r.id}) : r;
     toHome(state, 'Your last session ended. Start a new registration.');
     return;
@@ -319,7 +320,7 @@ document.addEventListener('visibilitychange', tick);
 
 async function start() {
   const go = new Go();
-  const response = await fetch('./demo.wasm?v=4');
+  const response = await fetch('./demo.wasm?v=6');
   if (!response.ok) throw new Error('Wasm unavailable');
   const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
   go.run(instance).catch(fail);

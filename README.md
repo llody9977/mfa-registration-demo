@@ -23,7 +23,7 @@ See how an authenticator and a verifier independently calculate the same time-ba
 
 **Tested on iPhone at release (29 Dec 2026).** Google Authenticator worked with HMAC-SHA-256 and was backward compatible with HMAC-SHA-1. Microsoft Authenticator matched this demo’s codes only with HMAC-SHA-1. These results apply to the tested apps and may vary by platform or version.
 
-Each profile uses exactly one algorithm. For manual entry, use the account label and secret key shown on screen, select time-based mode and match the settings above. Every new registration gets a fresh key. An old phone entry keeps its previous key after a reset.
+Each profile uses one algorithm. For manual entry, use the account label and secret key shown on screen, select time-based mode and match the settings above. If the app has no manual option for SHA-256, scan the QR code with an app that supports it. Every registration gets a fresh key. An old phone entry keeps its previous key after a reset.
 
 The default uses HMAC-SHA-1 for compatibility. [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions).
 
@@ -43,11 +43,19 @@ The Go engine uses one calculation for the live display and verification. See [R
 - **Clock differences.** The verifier allows one 30-second interval on either side of the current one. The live panel shows only the current interval.
 - **Hourly reset.** Profiles clear on reload or at the top of the next hour. A suspended tab clears expired state when it resumes or before handling a command. Each tab supports up to 12 profiles.
 
-[NIST SP 800-63B-4, section 3.1.4.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#single-factor-otp) covers the verifier, including single use and rate limiting for short OTPs. [Section 3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle) sets a general upper bound of 100 consecutive failures and allows stricter limits. Three is a teaching choice for this lab. The lab makes no claim of NIST compliance.
+[NIST SP 800-63B-4, section 3.1.4.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#single-factor-otp-verifiers) covers the verifier, including single use and rate limiting for short OTPs. [Section 3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle) sets a general upper bound of 100 consecutive failures and allows stricter limits. Three is a teaching choice for this lab. The lab makes no claim of NIST compliance.
 
 ## What runs where
 
 GitHub Pages serves static files. The browser loads the [Go engine](engine.go) compiled to WebAssembly through a [small bridge](main_js.go). The [interface](web/app.js) renders QR codes locally. Profiles and keys live in this tab. No codes or keys are sent to a verification service or stored in a history. The lab cannot establish possession of an independent device.
+
+## Security and maintenance
+
+Use [private vulnerability reporting](SECURITY.md) for security issues. Keep secret keys, QR codes and authentication codes out of public reports.
+
+- [Security checks](.github/workflows/security.yml) run on pushes and pull requests to `main` and daily at 02:17 Singapore time (18:17 UTC). CodeQL checks Go, JavaScript and workflow files. The Go vulnerability check uses the WebAssembly target. Pull requests also get a dependency review.
+- [Dependabot](.github/dependabot.yml) checks Go modules and GitHub Actions for version updates weekly. Review changes before merging. The bundled QR library needs a separate review when updating its pinned file, license and integrity hash.
+- The [Pages workflow](.github/workflows/pages.yml) tests the packaged site on pull requests. Only `main` can publish. Only the deployment job can write to Pages.
 
 ## Test and run locally
 
@@ -60,9 +68,9 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory web
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Use the WebAssembly runtime from the same Go release as the compiler. The [tests](engine_test.go) cover the RFC 6238 SHA-1 and SHA-256 vectors, algorithm selection, enrollment, replay and concurrent verification, failure limits, profile isolation, live calculations, state redaction and expiry.
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Use the WebAssembly runtime from the same Go release as the compiler. The [tests](engine_test.go) cover the RFC 6238 SHA-1 and SHA-256 vectors, algorithm selection, enrollment, replay and concurrent verification, failure limits, profile isolation, live calculations, state redaction and expiry. After building, run `node tests/site.cjs web` with Node.js 22 or newer to check the [packaged demo](tests/site.cjs).
 
 ## Third-party notices
 
-- [QR Code Generator v2.0.4](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, [MIT license](web/qr-LICENSE.txt).
+- [QR Code Generator v2.0.4](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, [MIT license](web/vendor/qr-LICENSE.txt).
 - [Go](https://go.dev/) runtime and WebAssembly support, [BSD 3-Clause license](https://go.dev/LICENSE).

@@ -8,8 +8,10 @@ import (
 )
 
 func main() {
+	// This engine belongs to one page. The browser supplies Unix time so
+	// changing the time zone cannot change the current TOTP interval.
 	var demo engine
-	callback := js.FuncOf(func(this js.Value, args []js.Value) any {
+	callback := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		var raw string
 		if len(args) == 1 && args[0].Type() == js.TypeString {
 			raw = args[0].String()

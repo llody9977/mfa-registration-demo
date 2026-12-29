@@ -6,12 +6,13 @@
   <meta name="theme-color" content="#0d2842">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Use MFA Lab to register a disposable authenticator profile, see how a six-digit code is calculated and test replay protection in your browser.">
   <title>MFA Lab</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css?v=5">
-  <script defer src="./qr.js"></script>
-  <script defer src="./wasm_exec.js?v=4"></script>
-  <script defer src="./app.js?v=5"></script>
+  <script defer src="./vendor/qr.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA"></script>
+  <script defer src="./wasm_exec.js?v=6"></script>
+  <script defer src="./app.js?v=6"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -225,7 +226,7 @@
           </li>
           <li>
             <h3>Keep the last six decimal digits</h3>
-            <p>Clear the first bit of the four selected bytes. Read the remaining 31 bits as a number and pad with leading zeros if needed.</p>
+            <p>Clear the most significant bit of the four-byte value. Read the remaining 31 bits as a number. Keep the last six digits and add leading zeros if needed.</p>
             <div class="equation result">
               <span id="selected-bytes"></span>
               <span class="arrow">→</span><span id="decimal"></span>

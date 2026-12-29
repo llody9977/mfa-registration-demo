@@ -1,3 +1,11 @@
+# Generated browser assets
 /web/demo.wasm
 /web/wasm_exec.js
 /web/go-LICENSE.txt
+
+# Local test output and private configuration
+*.test
+coverage.out
+.env
+.env.*
+!.env.example
