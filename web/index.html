@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>Harbor Pay &middot; MFA Lab</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2">
   <script defer src="./qr.js"></script>
-  <script defer src="./wasm_exec.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./wasm_exec.js?v=2"></script>
+  <script defer src="./app.js?v=2"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -87,6 +87,19 @@
       <section class="card content" id="new-profile">
         <div class="section-title"><h2>New profile</h2></div>
         <form id="create" autocomplete="off">
+          <fieldset class="modes">
+            <legend>Authenticator setup</legend>
+            <div>
+              <label>
+                <input type="radio" name="algorithm" value="SHA1" checked>
+                <span>Microsoft Authenticator<small>HMAC-SHA-1 for compatibility</small></span>
+              </label>
+              <label>
+                <input type="radio" name="algorithm" value="SHA256">
+                <span>Video walkthrough<small>HMAC-SHA-256</small></span>
+              </label>
+            </div>
+          </fieldset>
           <label for="alias">Demo name</label>
           <div class="join">
             <div class="field">
@@ -121,15 +134,15 @@
       </section>
       <section class="card content" id="link-device" hidden>
         <div class="section-title"><h2 tabindex="-1" id="link-title">Connect an authenticator</h2></div>
-        <p>Scan the QR code with your authenticator app or use the built-in simulator.</p>
+        <p id="scan-help"></p>
         <div id="qr-box"><canvas id="qr" width="300" height="300" role="img" aria-label="QR code to register this demo profile"></canvas></div>
         <details id="manual">
           <summary>Enter the setup key manually</summary>
-          <p>Choose time-based mode and select SHA-256. Use this demo key only.</p>
+          <p id="manual-help"></p>
           <code id="secret"></code>
         </details>
-        <div class="settings"><span>SHA-256</span><span>6 digits</span><span>30 seconds</span></div>
-        <p class="hint">Your app must use <b>SHA-256</b> to match this demo. Remove the demo entry from your phone when finished.</p>
+        <div class="settings"><span id="setup-algorithm"></span><span>6 digits</span><span>30 seconds</span></div>
+        <p class="hint">Each registration creates a new key. Remove the demo entry from your phone when finished.</p>
       </section>
       <section id="verification" class="card content" hidden>
         <div class="identity">
@@ -137,6 +150,7 @@
           <div><h2 id="current" tabindex="-1"></h2><span class="badge" id="status"></span></div>
         </div>
         <dl class="meta" id="meta" hidden>
+          <dt>Algorithm</dt><dd id="registered-algorithm"></dd>
           <dt>Key reference</dt><dd id="ref"></dd>
           <dt>Created</dt><dd id="created"></dd>
           <dt>Failed attempts</dt><dd id="failures"></dd>
@@ -169,7 +183,8 @@
       <details id="about">
         <summary>About this lab</summary>
         <p>This teaching demo covers the authenticator step of MFA. It has no real accounts or sign-in server. The eight checks group the single-factor OTP rules in NIST SP 800-63B-4 &sect;3.1.4, July 2025. They are not a compliance assessment.</p>
-        <p>The app uses the RFC 6238 calculation with HMAC-SHA-256, a 30-second interval and six digits. This demo accepts one interval of clock drift in either direction and requires each match to be newer than the previous one. Five consecutive failures, including replays, disable a profile.</p>
+        <p>Both setups use RFC 6238, six digits and a 30-second interval. Microsoft Authenticator mode uses HMAC-SHA-1 for compatibility. The video walkthrough uses HMAC-SHA-256. Each profile accepts only its selected algorithm.</p>
+        <p>The verifier allows one interval of clock drift in either direction and requires each match to be newer than the previous one. Five consecutive failures, including replays, disable a profile.</p>
         <p>Only use new test profiles. A suspended tab clears expired data when it resumes. The demo cannot remove entries from an external authenticator.</p>
       </details>
     </footer>

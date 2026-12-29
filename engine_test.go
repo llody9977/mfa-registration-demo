@@ -10,29 +10,38 @@ import (
 	"testing"
 )
 
-// RFC 6238 Appendix B uses this public 32-byte key for SHA-256.
+// RFC 6238 Appendix B uses the first 20 bytes for SHA-1 and all 32 for SHA-256.
 const vectorKey = "12345678901234567890123456789012"
 const start = int64(1798525815) // 14:30:15 in Singapore on 29 December 2026
 
-func TestRFC6238SHA256(t *testing.T) {
+func TestRFC6238(t *testing.T) {
 	for _, v := range []struct {
-		unix int64
-		code uint32
+		unix         int64
+		sha1, sha256 uint32
 	}{
-		{59, 46119246},
-		{1111111109, 68084774},
-		{1111111111, 67062674},
-		{1234567890, 91819424},
-		{2000000000, 90698825},
-		{20000000000, 77737706},
+		{59, 94287082, 46119246},
+		{1111111109, 7081804, 68084774},
+		{1111111111, 14050471, 67062674},
+		{1234567890, 89005924, 91819424},
+		{2000000000, 69279037, 90698825},
+		{20000000000, 65353130, 77737706},
 	} {
-		n, _ := truncate([]byte(vectorKey), v.unix/period)
-		if n%100_000_000 != v.code {
-			t.Errorf("RFC vector failed at %d", v.unix)
+		for _, test := range []struct {
+			algorithm, key string
+			want           uint32
+		}{
+			{"SHA1", vectorKey[:20], v.sha1},
+			{"SHA256", vectorKey, v.sha256},
+		} {
+			n, _ := truncate(test.algorithm, []byte(test.key), v.unix/period)
+			code, _ := totp(test.algorithm, []byte(test.key), v.unix/period)
+			if n%100_000_000 != test.want || code != fmt.Sprintf("%06d", test.want%1_000_000) {
+				t.Errorf("RFC %s vector failed at %d", test.algorithm, v.unix)
+			}
 		}
 	}
-	code, offset := totp([]byte(vectorKey), start/period)
-	next, _ := totp([]byte(vectorKey), start/period+1)
+	code, offset := totp("SHA256", []byte(vectorKey), start/period)
+	next, _ := totp("SHA256", []byte(vectorKey), start/period+1)
 	if code != "211001" || offset != 9 || next != "267873" {
 		t.Fatal("unexpected result for the video timeline")
 	}
@@ -58,23 +67,45 @@ func invoke(t *testing.T, e *engine, at int64, c command, result string) reply {
 }
 
 func TestEnrollmentAndRedaction(t *testing.T) {
+	for _, test := range []struct {
+		name, requested, algorithm string
+		keyBytes                   int
+	}{
+		{"default", "", "SHA1", 20},
+		{"Microsoft", "SHA1", "SHA1", 20},
+		{"video", "SHA256", "SHA256", 32},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			checkEnrollment(t, test.requested, test.algorithm, test.keyBytes)
+		})
+	}
+}
+
+func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 	var e engine
-	setup := invoke(t, &e, start, command{Op: "create", Name: "sam"}, "created")
+	setup := invoke(t, &e, start, command{Op: "create", Name: "sam", Algorithm: requested}, "created")
+	if len(setup.ID) < 6 || len(setup.Profiles) != 1 {
+		t.Fatal("missing new profile or identifier")
+	}
+	label := "sam-" + setup.ID[:6]
+	if setup.Profiles[0].Label != label || setup.Profiles[0].Algorithm != algorithm {
+		t.Fatal("profile label or algorithm mismatch")
+	}
 	u, err := url.Parse(setup.URI)
-	if err != nil || u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/"+issuer+":sam" {
+	if err != nil || u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/"+issuer+":"+label {
 		t.Fatal("bad provisioning URI")
 	}
 	q := u.Query()
-	if q.Get("issuer") != issuer || q.Get("algorithm") != "SHA256" ||
+	if q.Get("issuer") != issuer || q.Get("algorithm") != algorithm ||
 		q.Get("digits") != "6" || q.Get("period") != "30" || q.Get("secret") != setup.Secret {
 		t.Fatal("provisioning settings mismatch")
 	}
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(setup.Secret)
-	if err != nil || len(key) != 32 {
-		t.Fatal("expected a 32-byte Base32 secret")
+	if err != nil || len(key) != keyBytes {
+		t.Fatalf("expected a %d-byte key encoded as Base32", keyBytes)
 	}
 	token := invoke(t, &e, start, command{Op: "code", ID: setup.ID}, "code")
-	expected, _ := totp(key, start/period)
+	expected, _ := totp(algorithm, key, start/period)
 	if token.Code != expected || len(token.Code) != 6 {
 		t.Fatal("provisioning and simulator disagree")
 	}
@@ -88,7 +119,7 @@ func TestEnrollmentAndRedaction(t *testing.T) {
 		t.Fatal("replay was accepted or not counted")
 	}
 	step := start/period + 1
-	submit.Code, _ = totp(key, step)
+	submit.Code, _ = totp(algorithm, key, step)
 	// Simulate only distinct adjacent codes for this randomized test.
 	if submit.Code != token.Code {
 		next := invoke(t, &e, start+30, submit, "accepted")
@@ -123,12 +154,40 @@ func TestEnrollmentAndRedaction(t *testing.T) {
 	}
 }
 
+func TestAlgorithmBoundToProfile(t *testing.T) {
+	var e engine
+	invoke(t, &e, start, command{Op: "create", Name: "sam", Algorithm: "SHA512"}, "error")
+	a := invoke(t, &e, start, command{Op: "create", Name: "sam"}, "created")
+	b := invoke(t, &e, start, command{Op: "create", Name: "pat", Algorithm: "SHA256"}, "created")
+
+	// Use fixed keys so the alternate algorithm never coincidentally matches
+	// one of the three allowed intervals for this test.
+	for i, test := range []struct {
+		id, algorithm, other, key string
+	}{
+		{a.ID, "SHA1", "SHA256", vectorKey[:20]},
+		{b.ID, "SHA256", "SHA1", vectorKey},
+	} {
+		clear(e.profiles[i].key[:])
+		copy(e.profiles[i].key[:], test.key)
+		otherCode, _ := totp(test.other, []byte(test.key), start/period)
+		rightCode, _ := totp(test.algorithm, []byte(test.key), start/period)
+		invoke(t, &e, start, command{Op: "code", ID: test.id, Algorithm: test.other}, "error")
+		invoke(t, &e, start, command{Op: "verify", ID: test.id, Algorithm: test.other, Code: otherCode}, "error")
+		invoke(t, &e, start, command{Op: "verify", ID: test.id, Code: otherCode}, "invalid")
+		ok := invoke(t, &e, start, command{Op: "verify", ID: test.id, Code: rightCode}, "enrolled")
+		if ok.Profiles[i].Algorithm != test.algorithm || ok.Profiles[i].Failures != 0 {
+			t.Fatal("verification changed the algorithm or retained failures")
+		}
+	}
+}
+
 func TestWindowAndReplay(t *testing.T) {
 	for _, skew := range []int64{-2, -1, 0, 1, 2} {
 		var e engine
-		r := invoke(t, &e, start, command{Op: "create", Name: "sam"}, "created")
+		r := invoke(t, &e, start, command{Op: "create", Name: "sam", Algorithm: "SHA256"}, "created")
 		copy(e.profiles[0].key[:], vectorKey)
-		code, _ := totp([]byte(vectorKey), start/period+skew)
+		code, _ := totp("SHA256", []byte(vectorKey), start/period+skew)
 		submit := command{Op: "verify", ID: r.ID, Code: code}
 		if skew < -1 || skew > 1 {
 			invoke(t, &e, start, submit, "invalid")

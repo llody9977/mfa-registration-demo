@@ -8,17 +8,28 @@ Register a disposable authenticator and inspect how a time-based one-time passwo
 
 ## Try it
 
-1. Enter a demo name such as `sam` and choose **Register profile**.
-2. Scan the QR code with an authenticator that supports HMAC-SHA-256, or choose **Fill with simulator**. For manual setup, select time-based mode, **SHA-256**, six digits and 30-second intervals. These settings must match the demo.
-3. Choose **Verify & register**. Expand an activity entry to see the time, interval number, key reference and decision. Filter by any of the eight checks from the accompanying video.
+1. Leave **Microsoft Authenticator** selected for the default compatibility setup. Choose **Video walkthrough** to follow the SHA-256 calculation instead. Enter a made-up name such as `sam` and choose **Register profile**.
+2. In Microsoft Authenticator, tap **+**, choose **Other account** and scan the new QR code. For the video setup, use an app that supports SHA-256. You can also choose **Fill with simulator** in either mode.
+3. Enter the code for the Harbor Pay Demo entry with the matching suffix, such as `sam-a13d8b`. Choose **Verify & register**. Expand an activity entry to see the time, interval number, key reference and decision. Filter by any of the eight checks from the accompanying video.
 4. Submit that same code again before the interval ends. The log shows the match and the rejected replay. Wait for a fresh code to try again.
 5. Choose **All profiles** to switch profiles. **Remove profile** clears its data. Delete the demo entry separately from any phone you paired.
+
+## Which setup should I use?
+
+| Setup | Algorithm | Random key | Code | Interval |
+| --- | --- | --- | --- | --- |
+| Microsoft Authenticator (default) | HMAC-SHA-1 | 20 bytes | 6 digits | 30 seconds |
+| Video walkthrough | HMAC-SHA-256 | 32 bytes | 6 digits | 30 seconds |
+
+Each profile uses exactly one algorithm. For manual entry, use the account label and setup key shown on screen, select time-based mode and match the settings above. If you change modes, reload or cross the hourly reset, register again and scan the new QR code. An old phone entry keeps its previous key.
+
+The default is for [authenticator compatibility](https://www.uni-siegen.de/en/faq/which-authenticator-apps-totp-support-which-parameters). [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions). See [Microsoft's instructions for adding other accounts](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator).
 
 ## What runs where
 
 GitHub Pages serves static files. The browser loads a [Go engine](engine.go) compiled to WebAssembly through [a small bridge](main_js.go). The [interface](web/app.js) renders the QR code locally and calls the engine directly. No registration details or codes are sent to a verification service.
 
-Each profile gets a new 32-byte random key. The QR code and manual entry provide the same key. Setup details disappear on enrollment. The activity log uses an independent key reference and omits secrets, digests and entered codes. The simulator and verifier share the same browser memory and clock, so the lab cannot establish possession of an independent device.
+Each profile gets a fresh random key and an account label with a short suffix independent of the key. The QR code and manual entry provide the same key. Setup details disappear on enrollment. The activity log uses an independent key reference and omits secrets, digests and entered codes. The simulator and verifier share the same browser memory and clock, so the lab cannot establish possession of an independent device.
 
 ## Demo limits
 
@@ -39,7 +50,7 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory web
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Use the WebAssembly runtime from the same Go release as the compiler. The [tests](engine_test.go) cover the RFC 6238 SHA-256 vectors, enrollment, replay and concurrent verification, failure limits, profile isolation, log redaction and expiry.
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Use the WebAssembly runtime from the same Go release as the compiler. The [tests](engine_test.go) cover the RFC 6238 SHA-1 and SHA-256 vectors, algorithm selection, enrollment, replay and concurrent verification, failure limits, profile isolation, log redaction and expiry.
 
 ## Third-party notices
 

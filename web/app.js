@@ -10,6 +10,7 @@ const clock = unix => fmt.format(new Date(unix * 1000));
 const call = command => JSON.parse(window.demoCall(JSON.stringify(command)));
 let ready = false, expires = 0, selected = '', profiles = [], timer;
 const current = () => profiles.find(p => p.id === selected);
+const hashLabels = {SHA1:'SHA-1', SHA256:'SHA-256'};
 
 function node(tag, cls, text) {
   const el = document.createElement(tag);
@@ -66,7 +67,7 @@ function showProfiles() {
     const btn = node('button', 'entry');
     if (p.id === selected) btn.setAttribute('aria-current', 'true');
     const label = node('span', 'entry-name');
-    label.append(node('b', '', p.name), node('small', '', clock(p.created) + ' \u00b7 ' + p.events.length + ' events'));
+    label.append(node('b', '', p.label), node('small', '', hashLabels[p.algorithm] + ' · ' + clock(p.created) + ' · ' + p.events.length + ' events'));
     btn.append(node('span', 'avatar', p.name[0].toUpperCase()), label,
       node('span', 'badge ' + p.status, p.status), icon('right'));
     btn.addEventListener('click', () => openProfile(p.id));
@@ -122,13 +123,21 @@ function render() {
   $('back').querySelector('span').textContent = pending ? 'Cancel registration' : 'All profiles';
   $('verify').hidden = p?.status === 'disabled';
   $('verify-button').textContent = pending ? 'Verify & register' : 'Verify code';
+  const hash = p ? hashLabels[p.algorithm] : '';
+  $('setup-algorithm').textContent = pending ? 'HMAC-' + hash : '';
+  $('registered-algorithm').textContent = enrolled ? 'HMAC-' + hash : '';
+  $('scan-help').textContent = !pending ? '' : p.algorithm === 'SHA1'
+    ? 'In Microsoft Authenticator, tap +, choose Other account and scan this QR code.'
+    : 'Scan this QR code with an authenticator that supports SHA-256, or use the simulator to follow the video.';
+  $('manual-help').textContent = pending
+    ? 'Use ' + p.label + ' as the account name. Choose time-based mode and ' + hash + ' if your app asks.' : '';
   $('code-help').textContent = pending
-    ? 'Enter the code from your authenticator or fill it with the simulator. Five consecutive failures disable the profile.'
+    ? 'Use the code for ' + p.label + ' in Harbor Pay Demo. Five consecutive failures disable this profile.'
     : 'To see a replay rejected, try the same code twice. Wait for the next interval for a fresh code.';
   $('filter').value = '0';
   $('event-count').textContent = '';
   $('timeline').replaceChildren();
-  $('current').textContent = p?.name || '';
+  $('current').textContent = p?.label || '';
   $('initial').textContent = p?.name[0].toUpperCase() || '';
   $('status').textContent = p?.status || '';
   $('status').className = 'badge ' + (p?.status || '');
@@ -202,7 +211,8 @@ function back() {
 
 $('create').addEventListener('submit', event => {
   event.preventDefault();
-  const r = send({op:'create',name:$('alias').value.trim()});
+  const algorithm = $('create').elements.namedItem('algorithm').value;
+  const r = send({op:'create',name:$('alias').value.trim(),algorithm});
   if (!r) return;
   if (!r.ok) {
     $('create-error').textContent = r.message;
@@ -288,7 +298,7 @@ document.addEventListener('visibilitychange', tick);
 
 async function start() {
   const go = new Go();
-  const response = await fetch('./demo.wasm');
+  const response = await fetch('./demo.wasm?v=2');
   if (!response.ok) throw new Error('Wasm unavailable');
   const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
   go.run(instance).catch(fail);

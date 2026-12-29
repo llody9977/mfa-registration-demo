@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
@@ -12,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"net/url"
 	"strings"
@@ -26,11 +28,23 @@ const (
 	issuer       = "Harbor Pay Demo"
 )
 
+// These keys are the algorithm names used in otpauth URIs. Each profile
+// binds one at creation. SHA-1 is used only inside HMAC for compatibility.
+var algorithms = map[string]struct {
+	name    string
+	size    int
+	newHash func() hash.Hash
+}{
+	"SHA1":   {"SHA-1", sha1.Size, sha1.New},
+	"SHA256": {"SHA-256", sha256.Size, sha256.New},
+}
+
 type command struct {
-	Op   string `json:"op"`
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Code string `json:"code"`
+	Op        string `json:"op"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Code      string `json:"code"`
+	Algorithm string `json:"algorithm,omitempty"`
 }
 
 type event struct {
@@ -44,16 +58,22 @@ type event struct {
 
 // Only the public fields are serialized, never the seed or verifier state.
 type profile struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	KeyID    string  `json:"keyId"`
-	Status   string  `json:"status"`
-	Created  int64   `json:"created"`
-	Failures int     `json:"failures"`
-	Events   []event `json:"events"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Label     string  `json:"label"`
+	Algorithm string  `json:"algorithm"`
+	KeyID     string  `json:"keyId"`
+	Status    string  `json:"status"`
+	Created   int64   `json:"created"`
+	Failures  int     `json:"failures"`
+	Events    []event `json:"events"`
 
-	key  [32]byte
+	key  [sha256.Size]byte
 	last int64
+}
+
+func (p *profile) secretKey() []byte {
+	return p.key[:algorithms[p.Algorithm].size]
 }
 
 type reply struct {
@@ -115,6 +135,10 @@ func (e *engine) call(raw string, now int64) string {
 }
 
 func (e *engine) run(c command, r *reply) {
+	if c.Op != "create" && c.Algorithm != "" {
+		r.finish(false, "error", "Choose the algorithm when creating a profile.")
+		return
+	}
 	switch c.Op {
 	case "state":
 		r.finish(true, "state", "Demo ready.")
@@ -124,7 +148,7 @@ func (e *engine) run(c command, r *reply) {
 		r.finish(true, "reset", "Demo profiles and activity cleared.")
 		return
 	case "create":
-		e.create(c.Name, r)
+		e.create(c.Name, c.Algorithm, r)
 		return
 	case "remove", "verify", "code":
 	default:
@@ -142,7 +166,7 @@ func (e *engine) run(c command, r *reply) {
 		} else if p.Status == "disabled" {
 			r.finish(false, "disabled", "Remove this profile and register a new one.")
 		} else if c.Op == "code" {
-			r.Code, _ = totp(p.key[:], r.Now/period)
+			r.Code, _ = totp(p.Algorithm, p.secretKey(), r.Now/period)
 			r.finish(true, "code", "Code from the local simulator.")
 		} else {
 			p.verify(c.Code, r)
@@ -165,7 +189,15 @@ func validName(s string) bool {
 	return true
 }
 
-func (e *engine) create(name string, r *reply) {
+func (e *engine) create(name, algorithm string, r *reply) {
+	if algorithm == "" {
+		algorithm = "SHA1"
+	}
+	spec, ok := algorithms[algorithm]
+	if !ok {
+		r.finish(false, "error", "Choose a supported authenticator setting.")
+		return
+	}
 	if !validName(name) {
 		r.finish(false, "error", "Use 1–20 letters, digits, hyphens or underscores. Start with a letter.")
 		return
@@ -183,24 +215,28 @@ func (e *engine) create(name string, r *reply) {
 	var ids [16]byte
 	rand.Read(ids[:])
 	p := &profile{
-		ID:      hex.EncodeToString(ids[:10]),
-		KeyID:   "key-" + hex.EncodeToString(ids[10:]),
-		Name:    name,
-		Status:  "pending",
-		Created: r.Now,
-		last:    -1,
+		ID:        hex.EncodeToString(ids[:10]),
+		KeyID:     "key-" + hex.EncodeToString(ids[10:]),
+		Name:      name,
+		Algorithm: algorithm,
+		Status:    "pending",
+		Created:   r.Now,
+		last:      -1,
 	}
-	rand.Read(p.key[:])
-	p.log(r.Now, 1, "Secret key created", "Generated 32 random bytes for this demo profile. Reference "+p.KeyID+" is independent of the secret.", "pass")
+	// A new suffix distinguishes a fresh registration from an expired entry
+	// with the same name on a phone. It contains no secret material.
+	p.Label = name + "-" + p.ID[:6]
+	rand.Read(p.secretKey())
+	p.log(r.Now, 1, "Secret key created", fmt.Sprintf("Generated %d random bytes for this demo profile. Reference %s is independent of the secret.", spec.size, p.KeyID), "pass")
 	p.log(r.Now, 1, "Setup ready", "The QR code and the Base32 text carry the same secret key. Verification is required to finish registration.", "info")
 	p.log(r.Now, 2, "Key access in the demo", "The key stays in this tab. The simulator and verifier share memory. A real service would restrict access to the verifier.", "info")
-	p.log(r.Now, 3, "Code settings", "HMAC-SHA-256, 6 digits and 30 seconds per interval. These are the settings for this demo.", "info")
+	p.log(r.Now, 3, "Code settings", "HMAC-"+spec.name+", 6 digits and 30 seconds per interval. The app and verifier must use the same settings.", "info")
 	e.profiles = append(e.profiles, p)
 	r.ID = p.ID
-	r.Secret = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(p.key[:])
+	r.Secret = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(p.secretKey())
 	label := url.PathEscape(issuer)
-	r.URI = "otpauth://totp/" + label + ":" + name + "?secret=" + r.Secret +
-		"&issuer=" + label + "&algorithm=SHA256&digits=6&period=30"
+	r.URI = "otpauth://totp/" + label + ":" + p.Label + "?secret=" + r.Secret +
+		"&issuer=" + label + "&algorithm=" + p.Algorithm + "&digits=6&period=30"
 	r.finish(true, "created", "Enter a code to complete registration.")
 }
 
@@ -213,11 +249,11 @@ func (p *profile) log(now int64, check int, title, detail, outcome string) {
 	p.Events = append(p.Events, event{now, now / period, check, title, detail, outcome})
 }
 
-// RFC 6238 §4.2 with SHA-256 and RFC 4226 §5.3 dynamic truncation.
-func truncate(key []byte, step int64) (uint32, int) {
+// RFC 6238 §4.2 with RFC 4226 §5.3 dynamic truncation.
+func truncate(algorithm string, key []byte, step int64) (uint32, int) {
 	var counter [8]byte
 	binary.BigEndian.PutUint64(counter[:], uint64(step))
-	mac := hmac.New(sha256.New, key)
+	mac := hmac.New(algorithms[algorithm].newHash, key)
 	mac.Write(counter[:])
 	digest := mac.Sum(nil)
 	offset := int(digest[len(digest)-1] & 15)
@@ -225,8 +261,8 @@ func truncate(key []byte, step int64) (uint32, int) {
 	return value, offset
 }
 
-func totp(key []byte, step int64) (string, int) {
-	value, offset := truncate(key, step)
+func totp(algorithm string, key []byte, step int64) (string, int) {
+	value, offset := truncate(algorithm, key, step)
 	return fmt.Sprintf("%06d", value%1_000_000), offset
 }
 
@@ -259,7 +295,7 @@ func (p *profile) verify(submitted string, r *reply) {
 	p.log(now, 2, "Key selected", "Use "+p.KeyID+" for this profile. The reference is not the secret key.", "info")
 	matched, offset := int64(-1), 0
 	for _, candidate := range []int64{step, step - 1, step + 1} {
-		want, pos := totp(p.key[:], candidate)
+		want, pos := totp(p.Algorithm, p.secretKey(), candidate)
 		// During a rare collision prefer an already consumed interval.
 		// A second submission cannot bypass single use via a neighboring match.
 		if subtle.ConstantTimeCompare([]byte(want), []byte(submitted)) == 1 &&
@@ -267,10 +303,11 @@ func (p *profile) verify(submitted string, r *reply) {
 			matched, offset = candidate, pos
 		}
 	}
-	p.log(now, 3, "Code calculation", "HMAC-SHA-256 takes the secret key and each 8-byte interval number. The last four bits select four bytes. Keep 31 bits, then the last six decimal digits.", "info")
+	hashName := algorithms[p.Algorithm].name
+	p.log(now, 3, "Code calculation", "HMAC-"+hashName+" takes the secret key and each 8-byte interval number. The last four bits select four bytes. Keep 31 bits, then the last six decimal digits.", "info")
 	if matched < 0 {
 		p.log(now, 6, "No matching code", "None of the three intervals matched.", "fail")
-		p.reject(r, "invalid", "Code did not match. Check the time and SHA-256 setting.")
+		p.reject(r, "invalid", "Code did not match. Use a fresh code for "+p.Label+" ("+hashName+"). Check that both clocks are set automatically.")
 		return
 	}
 	p.log(now, 6, "Code matched", fmt.Sprintf("Interval %d matched. Its four bytes start at offset %d, counting from zero.", matched, offset), "pass")
