@@ -52,8 +52,9 @@ func invoke(t *testing.T, e *engine, at int64, c command, result string) reply {
 	if err != nil {
 		t.Fatal(err)
 	}
+	body := e.call(string(raw), at)
 	var r reply
-	if err := json.Unmarshal([]byte(e.call(string(raw), at)), &r); err != nil {
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Result != result {
@@ -65,8 +66,20 @@ func invoke(t *testing.T, e *engine, at int64, c command, result string) reply {
 	if (r.Window != nil) != (result == "window") {
 		t.Fatal("only a successful window request should return a calculation")
 	}
-	if r.Window != nil && (!r.OK || r.Window.Interval != at/period || r.Secret != "" || r.URI != "") {
-		t.Fatal("incorrect window or leaked setup details")
+	if r.Window != nil && (!r.OK || r.Window.Interval != at/period || r.Window.Secret == "") {
+		t.Fatal("incorrect window or missing secret key")
+	}
+	if result != "created" && (r.Secret != "" || r.URI != "") {
+		t.Fatal("only creation should return setup details at the top level")
+	}
+	// Even with multiple profiles, expose just one key at setup or in the
+	// selected calculation. Disabled, removed and expired profiles expose none.
+	wantSecrets := 0
+	if result == "created" || result == "window" {
+		wantSecrets = 1
+	}
+	if strings.Count(body, `"secret":`) != wantSecrets {
+		t.Fatal("unexpected number of secret keys in " + result + " response")
 	}
 	return r
 }
@@ -112,7 +125,8 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 	read := command{Op: "window", ID: setup.ID}
 	token := invoke(t, &e, start, read, "window").Window
 	expected := calculate(algorithm, key, start/period)
-	if token.Code != expected.code || len(token.Code) != 6 || token.Used || token.Blocked ||
+	if token.Secret != setup.Secret || token.KeyBits != keyBytes*8 ||
+		token.Code != expected.code || len(token.Code) != 6 || token.Used || token.Blocked ||
 		token.DigestHex != fmt.Sprintf("%X", expected.digest) || token.CounterHex != fmt.Sprintf("%016X", start/period) ||
 		token.Offset != expected.offset || token.Value != expected.value {
 		t.Fatal("provisioning and current window disagree")
@@ -122,8 +136,9 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 	if !ok.OK || ok.Profiles[0].Status != "active" {
 		t.Fatal("enrollment failed")
 	}
-	if used := invoke(t, &e, start+9, read, "window").Window; !used.Used || used.Blocked || used.Code != token.Code {
-		t.Fatal("accepted interval must stay visible and marked used")
+	used := invoke(t, &e, start+9, read, "window").Window
+	if !used.Used || used.Blocked || used.Code != token.Code || used.Secret != setup.Secret {
+		t.Fatal("accepted interval must keep the same key and code and be marked used")
 	}
 	replay := invoke(t, &e, start+10, submit, "replay")
 	if replay.OK || replay.Profiles[0].Failures != 1 {
@@ -132,8 +147,9 @@ func checkEnrollment(t *testing.T, requested, algorithm string, keyBytes int) {
 	step := start/period + 1
 	submit.Code = calculate(algorithm, key, step).code
 	fresh := invoke(t, &e, start+30, read, "window")
-	if fresh.Window.Used || fresh.Window.Blocked || fresh.Window.Code != submit.Code || fresh.Profiles[0].Failures != 1 {
-		t.Fatal("new interval should retain the failure counter but show an unused code")
+	if fresh.Window.Secret != setup.Secret || fresh.Window.Used || fresh.Window.Blocked ||
+		fresh.Window.Code != submit.Code || fresh.Profiles[0].Failures != 1 {
+		t.Fatal("new interval should retain the key and failure count but show an unused code")
 	}
 	// Simulate only distinct adjacent codes for this randomized test.
 	if submit.Code != token.Code {
@@ -186,6 +202,8 @@ func TestLiveCalculationIsReadOnly(t *testing.T) {
 	copy(e.profiles[0].secretKey(), vectorKey[:20])
 	read := command{Op: "window", ID: r.ID}
 	want := timeWindow{
+		Secret:   "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+		KeyBits:  160,
 		Interval: 1, Code: "287082", CounterHex: "0000000000000001",
 		DigestHex: "75A48A19D4CBE100644E8AC1397EEA747A2D33AB",
 		Offset:    11, Value: 1094287082,
@@ -289,8 +307,14 @@ func TestFailureLimitAndProfileIsolation(t *testing.T) {
 	var e engine
 	a := invoke(t, &e, start, command{Op: "create", Name: "sam"}, "created")
 	b := invoke(t, &e, start, command{Op: "create", Name: "pat"}, "created")
-	if a.Secret == b.Secret || a.ID == b.ID || a.Profiles[0].KeyID == b.Profiles[1].KeyID {
+	if a.Secret == b.Secret || a.ID == b.ID {
 		t.Fatal("profiles share secret or identifier")
+	}
+	for _, setup := range []reply{a, b, a} {
+		view := invoke(t, &e, start, command{Op: "window", ID: setup.ID}, "window")
+		if view.Window.Secret != setup.Secret {
+			t.Fatal("window does not show the selected profile's key")
+		}
 	}
 	for i, code := range []string{"abc123", "12345", " 123456"} {
 		want := "invalid"

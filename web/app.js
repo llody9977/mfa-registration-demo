@@ -82,7 +82,7 @@ const put = (id, text) => { $(id).textContent = String(text); };
 function clearWindow() {
   displayedInterval = null;
   for (const id of ['expected','window-state','seconds','window-time','unix','interval',
-    'ref','time-input','step-number','algorithm','counter','digest','offset-note',
+    'secret-key','key-size','time-input','step-number','algorithm','counter','digest','offset-note',
     'selected-bytes','decimal','final-code']) put(id, '');
   $('ring').setAttribute('stroke-dasharray', '0 30');
 }
@@ -129,7 +129,8 @@ function updateWindow() {
   put('window-time',utc(start) + ' – ' + utc(start+stepSeconds-1) + ' UTC');
   put('interval',w.interval);
   put('step-number',w.interval);
-  put('ref',p.keyId);
+  put('secret-key',w.secret);
+  put('key-size','(' + w.keyBits + ' bits, Base32)');
   put('algorithm','HMAC-'+hashLabels[p.algorithm]);
   $('expected').replaceChildren(node('span','',w.code.slice(0,3)),node('span','',w.code.slice(3)));
   const status = w.used ? 'Used' : w.blocked ? 'Blocked' : 'Unused';
@@ -262,7 +263,7 @@ $('create').addEventListener('submit', event => {
   } catch {
     $('qr-box').hidden = true;
     $('manual').open = true;
-    notify($('decision'), 'QR unavailable. Enter the key manually.', false);
+    notify($('decision'), 'QR unavailable. Enter the secret key manually.', false);
   }
   $('current').focus({preventScroll:true});
   window.scrollTo(0,0);
@@ -318,7 +319,7 @@ document.addEventListener('visibilitychange', tick);
 
 async function start() {
   const go = new Go();
-  const response = await fetch('./demo.wasm?v=3');
+  const response = await fetch('./demo.wasm?v=4');
   if (!response.ok) throw new Error('Wasm unavailable');
   const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
   go.run(instance).catch(fail);

@@ -46,7 +46,12 @@ header { background:white; border-bottom:1px solid var(--line) }
 .reset-time { gap:7px; font-size:14px; color:var(--muted) }
 .reset-time strong { font:700 16px var(--mono); color:var(--ink) }
 .reset-time .icon { color:var(--teal); width:18px }
-main { padding:30px 0 46px }
+main { padding:22px 0 46px }
+#about { margin-bottom:23px }
+#about h2 { font-size:18px; margin-bottom:10px }
+#about>div { display:grid; grid-template-columns:repeat(3,1fr); gap:20px }
+#about p { font-size:14px; line-height:1.5 }
+#about p+p { border-left:1px solid #cbd9e3; padding-left:20px }
 .hero {
   color:white; position:relative; isolation:isolate; overflow:hidden;
   border-radius:22px; background:linear-gradient(112deg,#102841 35%,#0e304b 68%,#094b56);
@@ -178,9 +183,11 @@ code { font:600 15px/1.7 var(--mono); display:block; overflow-wrap:anywhere; use
 #math .section-title { flex-wrap:wrap; margin-bottom:17px }
 #math h2 { font-size:21px }
 .hash { padding:5px 10px; font-size:12px; font-weight:670; color:#224d65; background:#e9f3f9; border-radius:7px }
-.inputs { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; padding:14px 17px; background:#eff5f8; border-radius:11px; margin-bottom:22px }
+.inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:14px 17px; background:#eff5f8; border-radius:11px; margin-bottom:22px }
 .inputs dt { color:var(--muted); font-size:12px; font-weight:540 }
 .inputs dd { font:640 14px/1.5 var(--mono); margin-top:3px; color:var(--ink) }
+.key-input { grid-column:1/-1; min-width:0 }
+#secret-key { overflow-wrap:anywhere; user-select:all }
 .steps { list-style:none; padding:0; margin:0; counter-reset:step }
 .steps li { position:relative; padding-left:39px; counter-increment:step }
 .steps li:not(:last-child) { padding-bottom:21px }
@@ -215,10 +222,6 @@ footer { gap:10px; margin-top:25px; padding:0 3px; align-items:flex-start }
 footer p { font-size:13px; line-height:1.6 }
 footer .icon { width:17px; color:var(--muted) }
 footer>p { flex:1 }
-footer details { margin-left:18px }
-footer details[open] { flex:1 }
-footer details p { margin-top:10px }
-footer summary { font-size:13px }
 dialog { width:min(92%,410px); border:0; box-shadow:0 23px 90px #06142344; border-radius:18px; padding:28px; color:var(--ink) }
 dialog::backdrop { background:#10294377 }
 dialog p { margin:14px 0 24px }
@@ -253,8 +256,9 @@ dialog>div { justify-content:flex-end; gap:12px }
   .locked { grid-template-areas:"live" "verify" "people" }
   #backline { margin-top:-7px; margin-bottom:10px }
   .inspect #profiles,.inspect #verification { padding:var(--space) }
-  footer { flex-wrap:wrap }
-  footer details,footer details[open] { margin:0 0 0 27px; flex:0 0 calc(100% - 27px) }
+  #about { margin-bottom:18px }
+  #about>div { grid-template-columns:1fr; gap:8px }
+  #about p+p { border:0; padding-left:0 }
   #empty { padding:20px }
   #empty svg { width:88px }
   .entry .icon { display:block }

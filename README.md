@@ -4,13 +4,13 @@
 
 See how an authenticator and a verifier independently calculate the same time-based one-time password (TOTP). Compare the six digits on your phone with the live code in the browser. You can watch the entire calculation without entering a code.
 
-**For learning only.** Use a made-up name. Never use a real password, setup key or code from another account. This lab shows the expected code and intermediate values for a disposable profile. A production verifier must keep them private.
+**For learning only.** Use a made-up name. Never use a real password, secret key or code from another account. This lab shows the full secret key, expected code and intermediate values for the selected disposable profile. A production verifier must keep them private.
 
 ## Try it
 
 1. Choose **Microsoft/Google Authenticator** or **Video walkthrough**, enter a demo name and select **Register profile**.
-2. Scan the new QR code or use the manual setup key. In Microsoft Authenticator, choose **Other account**. In Google Authenticator, choose **Scan a QR code**. Find the **MFA Lab** entry with the matching name and suffix.
-3. Compare the codes. The live view shows the current UTC window, Unix time, interval number, key reference and calculation. Watching the code does not use it or count as an attempt.
+2. Scan the new QR code or enter the secret key manually. In Microsoft Authenticator, choose **Other account**. In Google Authenticator, choose **Scan a QR code**. Find the **MFA Lab** entry with the matching name and suffix.
+3. Compare the codes. The live view shows the current UTC window, Unix time, interval number, secret key and calculation. Watching the code does not use it or count as an attempt.
 4. To register the profile, submit its code once with **Verify & register**. **Unused** changes to **Used** when the current code is accepted. Try submitting it again to see a rejected replay. The next interval starts with a fresh code.
 5. Select a registered profile to return to its live calculation. **Remove profile** clears its data. Remove any matching entry on your phone separately.
 
@@ -18,17 +18,17 @@ See how an authenticator and a verifier independently calculate the same time-ba
 
 | Setup | Algorithm | Random key | Code | Interval |
 | --- | --- | --- | --- | --- |
-| Microsoft/Google Authenticator (default) | HMAC-SHA-1 | 20 bytes | 6 digits | 30 seconds |
-| Video walkthrough | HMAC-SHA-256 | 32 bytes | 6 digits | 30 seconds |
+| Microsoft/Google Authenticator (default) | HMAC-SHA-1 | 160 bits (20 bytes) | 6 digits | 30 seconds |
+| Video walkthrough | HMAC-SHA-256 | 256 bits (32 bytes) | 6 digits | 30 seconds |
 
-Each profile uses exactly one algorithm. For manual entry, use the account label and setup key shown on screen, select time-based mode and match the settings above. Every new registration gets a fresh key. An old phone entry keeps its previous key after a reset.
+Each profile uses exactly one algorithm. For manual entry, use the account label and secret key shown on screen, select time-based mode and match the settings above. Every new registration gets a fresh key. An old phone entry keeps its previous key after a reset.
 
 The default is for [authenticator compatibility](https://www.uni-siegen.de/en/faq/which-authenticator-apps-totp-support-which-parameters). [NIST recommends transitioning away from SHA-1](https://csrc.nist.gov/projects/hash-functions/nist-policy-on-hash-functions).
 
 ## What changes every 30 seconds?
 
 1. Divide the Unix timestamp by 30 and round down. The same instant gives the same interval in every time zone.
-2. Encode that interval as eight bytes, most significant byte first. Compute HMAC with the shared secret key and the encoded interval. The key reference identifies the key without exposing it.
+2. Encode that interval as eight bytes, most significant byte first. Compute HMAC with the shared secret key and the encoded interval. The QR code, manual entry and live calculation show the same key in Base32. HMAC uses the original key bytes.
 3. Read the final four bits of the HMAC result as an offset from zero. Select four bytes from there, clear the most significant bit and read the remaining 31 bits as an integer.
 4. Keep the last six decimal digits, adding leading zeros if needed.
 

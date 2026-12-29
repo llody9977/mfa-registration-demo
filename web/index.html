@@ -8,10 +8,10 @@
   <meta name="referrer" content="no-referrer">
   <title>MFA Lab</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
   <script defer src="./qr.js"></script>
-  <script defer src="./wasm_exec.js?v=3"></script>
-  <script defer src="./app.js?v=3"></script>
+  <script defer src="./wasm_exec.js?v=4"></script>
+  <script defer src="./app.js?v=4"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -36,6 +36,14 @@
     </div>
   </header>
   <main class="wrap">
+    <section id="about" aria-labelledby="about-title">
+      <h2 id="about-title">About this lab</h2>
+      <div>
+        <p>Explore the authenticator step of multi-factor authentication. This tab shows a disposable secret key and the expected code so you can follow the calculation.</p>
+        <p>Both setups follow RFC 6238. The verifier checks the current interval and one on either side for clock differences. After a match, it rejects that interval and earlier ones.</p>
+        <p>NIST SP 800-63B-4 section 3.1.4.2 requires single use and rate limiting for six-digit codes. Section 3.2.2 allows a lower limit than 100 consecutive failures. This lab uses three.</p>
+      </div>
+    </section>
     <noscript>Enable JavaScript to run the demo in your browser.</noscript>
     <div id="global" role="status"></div>
     <section id="welcome">
@@ -164,9 +172,9 @@
           <p id="scan-help"></p>
           <div id="qr-box"><canvas id="qr" width="300" height="300" role="img" aria-label="QR code for this MFA Lab profile"></canvas></div>
           <details id="manual">
-            <summary>Enter the setup key manually</summary>
+            <summary>Enter the secret key manually</summary>
             <p id="manual-help"></p>
-            <code id="secret"></code>
+            <code id="secret" translate="no"></code>
           </details>
         </div>
         <div class="section-title">
@@ -195,7 +203,7 @@
         <dl class="inputs">
           <div><dt>Unix time</dt><dd id="unix"></dd></div>
           <div><dt>Interval</dt><dd id="interval"></dd></div>
-          <div><dt>Key reference</dt><dd id="ref"></dd></div>
+          <div class="key-input"><dt>Secret key <span id="key-size"></span></dt><dd id="secret-key" translate="no"></dd></div>
         </dl>
         <ol class="steps">
           <li>
@@ -205,7 +213,7 @@
           </li>
           <li>
             <h3>Combine the secret key and interval</h3>
-            <p>The key reference identifies the secret key. HMAC uses the key and the interval encoded as eight bytes.</p>
+            <p>The QR code contains the same secret key shown above in Base32. HMAC uses the decoded key and the interval encoded as eight bytes.</p>
             <details id="bytes" open>
               <summary>View the HMAC calculation</summary>
               <div class="encoding">Interval in hex <b id="counter"></b></div>
@@ -227,13 +235,7 @@
     </div>
     <footer>
       <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
-      <p><b>Demo only.</b> Codes are visible for learning. Profiles and keys clear on reload or at the next hour. Remove the demo entry from your phone separately.</p>
-      <details id="about">
-        <summary>About this lab</summary>
-        <p>MFA Lab demonstrates the authenticator step of multi-factor authentication. It runs in this tab with disposable keys. A real service keeps the expected code private.</p>
-        <p>Both setups follow RFC 6238. The verifier checks the current interval and one on either side for clock differences. After a match, it rejects that interval and earlier ones.</p>
-        <p>NIST SP 800-63B-4 section 3.1.4.2 requires single use of a valid code and rate limiting for six-digit codes. Section 3.2.2 allows a lower limit than its ceiling of 100 consecutive failures. This lab uses three.</p>
-      </details>
+      <p><b>Demo only.</b> Keep real secret keys and codes private. Profiles and keys clear on reload or at the next hour. Remove the demo entry from your phone separately.</p>
     </footer>
   </main>
   <dialog id="confirm">

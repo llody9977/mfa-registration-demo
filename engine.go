@@ -50,6 +50,8 @@ type command struct {
 // on a profile or included in state, setup, or verification responses.
 type timeWindow struct {
 	Interval   int64  `json:"interval"`
+	Secret     string `json:"secret"`
+	KeyBits    int    `json:"keyBits"`
 	Code       string `json:"code"`
 	CounterHex string `json:"counterHex"`
 	DigestHex  string `json:"digestHex"`
@@ -65,7 +67,6 @@ type profile struct {
 	Name      string `json:"name"`
 	Label     string `json:"label"`
 	Algorithm string `json:"algorithm"`
-	KeyID     string `json:"keyId"`
 	Status    string `json:"status"`
 	Created   int64  `json:"created"`
 	Failures  int    `json:"failures"`
@@ -79,6 +80,11 @@ type profile struct {
 
 func (p *profile) secretKey() []byte {
 	return p.key[:algorithms[p.Algorithm].size]
+}
+
+// The QR code, manual setup and live view show the same disposable key.
+func (p *profile) encodedSecret() string {
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(p.secretKey())
 }
 
 type reply struct {
@@ -217,11 +223,10 @@ func (e *engine) create(name, algorithm string, r *reply) {
 			return
 		}
 	}
-	var ids [16]byte
-	rand.Read(ids[:])
+	var id [10]byte
+	rand.Read(id[:])
 	p := &profile{
-		ID:        hex.EncodeToString(ids[:10]),
-		KeyID:     "key-" + hex.EncodeToString(ids[10:]),
+		ID:        hex.EncodeToString(id[:]),
 		Name:      name,
 		Algorithm: algorithm,
 		Status:    "pending",
@@ -235,7 +240,7 @@ func (e *engine) create(name, algorithm string, r *reply) {
 	rand.Read(p.secretKey())
 	e.profiles = append(e.profiles, p)
 	r.ID = p.ID
-	r.Secret = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(p.secretKey())
+	r.Secret = p.encodedSecret()
 	label := url.PathEscape(issuer)
 	r.URI = "otpauth://totp/" + label + ":" + p.Label + "?secret=" + r.Secret +
 		"&issuer=" + label + "&algorithm=" + p.Algorithm + "&digits=6&period=30"
@@ -269,6 +274,8 @@ func (p *profile) currentWindow(step int64) *timeWindow {
 	used := p.used[step]
 	return &timeWindow{
 		Interval:   step,
+		Secret:     p.encodedSecret(),
+		KeyBits:    8 * len(p.secretKey()),
 		Code:       c.code,
 		CounterHex: fmt.Sprintf("%X", c.counter),
 		DigestHex:  fmt.Sprintf("%X", c.digest),
