@@ -9,7 +9,7 @@ Register a disposable authenticator and inspect how a time-based one-time passwo
 ## Try it
 
 1. Enter a demo name such as `sam` and choose **Register profile**.
-2. Choose **Fill with simulator**, or scan the QR code with an authenticator that supports HMAC-SHA-256. For manual setup, select time-based mode, SHA-256, six digits and 30-second intervals. Apps that always use SHA-1 will generate different codes.
+2. Scan the QR code with an authenticator that supports HMAC-SHA-256, or choose **Fill with simulator**. For manual setup, select time-based mode, **SHA-256**, six digits and 30-second intervals. These settings must match the demo.
 3. Choose **Verify & register**. Expand an activity entry to see the time, interval number, key reference and decision. Filter by any of the eight checks from the accompanying video.
 4. Submit that same code again before the interval ends. The log shows the match and the rejected replay. Wait for a fresh code to try again.
 5. Choose **All profiles** to switch profiles. **Remove profile** clears its data. Delete the demo entry separately from any phone you paired.

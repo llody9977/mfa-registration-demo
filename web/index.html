@@ -121,15 +121,15 @@
       </section>
       <section class="card content" id="link-device" hidden>
         <div class="section-title"><h2 tabindex="-1" id="link-title">Connect an authenticator</h2></div>
-        <p>Scan with an authenticator that supports <b>SHA-256</b>, or skip this step and use the simulator.</p>
+        <p>Scan the QR code with your authenticator app or use the built-in simulator.</p>
         <div id="qr-box"><canvas id="qr" width="300" height="300" role="img" aria-label="QR code to register this demo profile"></canvas></div>
         <details id="manual">
           <summary>Enter the setup key manually</summary>
-          <p>Choose time-based mode. Use this demo key only.</p>
+          <p>Choose time-based mode and select SHA-256. Use this demo key only.</p>
           <code id="secret"></code>
         </details>
         <div class="settings"><span>SHA-256</span><span>6 digits</span><span>30 seconds</span></div>
-        <p class="hint">Apps fixed to SHA-1 generate different codes. Remove the demo entry from your phone when finished.</p>
+        <p class="hint">Your app must use <b>SHA-256</b> to match this demo. Remove the demo entry from your phone when finished.</p>
       </section>
       <section id="verification" class="card content" hidden>
         <div class="identity">
