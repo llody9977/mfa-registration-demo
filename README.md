@@ -1,6 +1,9 @@
 # MFA Lab
 
-[Open the demo](https://llody9977.github.io/mfa-registration-demo/)
+[![Security scan status](https://github.com/llody9977/mfa-registration-demo/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/llody9977/mfa-registration-demo/actions/workflows/security.yml?query=branch%3Amain "Inspect security scans or run a new scan")
+[![Tests and Pages deployment status](https://github.com/llody9977/mfa-registration-demo/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/llody9977/mfa-registration-demo/actions/workflows/pages.yml?query=branch%3Amain "Review tests and deployment logs")
+
+[Open MFA Lab](https://llody9977.github.io/mfa-registration-demo/) · [Report a vulnerability privately](https://github.com/llody9977/mfa-registration-demo/security/advisories/new)
 
 See how an authenticator and a verifier independently calculate the same time-based one-time password (TOTP). Compare the six digits on your phone with the live code in the browser. You can watch the entire calculation without entering a code.
 
@@ -51,7 +54,9 @@ GitHub Pages serves static files. The browser loads the [Go engine](engine.go) c
 
 ## Security and maintenance
 
-Use [private vulnerability reporting](SECURITY.md) for security issues. Keep secret keys, QR codes and authentication codes out of public reports.
+Select a badge to inspect the latest runs on `main`. **Security scan** passes when CodeQL and the Go vulnerability check succeed and GitHub reports no open code scanning or Dependabot alerts at the time of the check. **Tests and Pages** links to test results and deployment logs.
+
+Maintainers can [review alerts](https://github.com/llody9977/mfa-registration-demo/security) and [run a new scan](https://github.com/llody9977/mfa-registration-demo/actions/workflows/security.yml). GitHub monitors secrets separately. Follow the [security policy](SECURITY.md) and keep keys, QR codes and authentication codes out of public reports.
 
 - [Security checks](.github/workflows/security.yml) run on pushes and pull requests to `main` and daily at 02:17 Singapore time (18:17 UTC). CodeQL checks Go, JavaScript and workflow files. The Go vulnerability check uses the WebAssembly target. Pull requests also get a dependency review.
 - [Dependabot](.github/dependabot.yml) checks Go modules and GitHub Actions for version updates weekly. Review changes before merging. The bundled QR library needs a separate review when updating its pinned file, license and integrity hash.

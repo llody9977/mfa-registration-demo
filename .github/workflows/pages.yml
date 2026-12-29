@@ -1,4 +1,4 @@
-name: Publish MFA Lab
+name: Tests and Pages
 
 on:
   push:

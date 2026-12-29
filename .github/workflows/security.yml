@@ -1,4 +1,4 @@
-name: Security
+name: Security scan
 
 on:
   push:
@@ -57,6 +57,33 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
+          wait-for-processing: true
+
+  open-alerts:
+    name: Check for open alerts
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: codeql
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No checkout or third-party code in the job that reads private alerts.
+    permissions:
+      security-events: read
+      vulnerability-alerts: read
+    steps:
+      - name: Check code scanning and Dependabot without logging alert details
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          code=$(gh api "$repo/code-scanning/alerts?ref=refs%2Fheads%2Fmain&state=open&per_page=1" --jq 'length')
+          deps=$(gh api "$repo/dependabot/alerts?state=open&per_page=1" --jq 'length')
+          if [[ "$code" != 0 || "$deps" != 0 ]]; then
+            echo "::error::Open alerts found. Review Security and quality on the repository."
+            echo "[Review alerts]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/security)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo 'No open code scanning or Dependabot alerts on main.' >> "$GITHUB_STEP_SUMMARY"
 
   go-vulnerabilities:
     name: Go vulnerability check
